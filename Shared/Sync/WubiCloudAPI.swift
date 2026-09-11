@@ -150,6 +150,60 @@ enum WubiCloudAPI {
         WubiCloudConfig.lastSyncAt = Date()
     }
 
+    // MARK: - Extra dict（线上分类词库，只拉不推）
+
+    /// 扩展词库词条（POST wubi/word/export-extra）
+    struct ExtraWordItem: Decodable, Equatable {
+        let id: Int?
+        let code: String
+        let word: String
+        let priority: FlexibleInt?
+        let comment: String?
+        let category_id: Int
+        let category_name: String
+
+        var weight: Int {
+            priority?.value ?? 0
+        }
+    }
+
+    /// 兼容服务端 priority 为 Int / String
+    struct FlexibleInt: Decodable, Equatable {
+        let value: Int
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let i = try? c.decode(Int.self) {
+                value = i
+            } else if let s = try? c.decode(String.self), let i = Int(s.trimmingCharacters(in: .whitespaces)) {
+                value = i
+            } else {
+                value = 0
+            }
+        }
+    }
+
+    /// POST wubi/word/export-extra：拉取线上扩展词库全部分类词条
+    static func pullExtraDict(
+        userInfo: WubiCloudUserInfo? = WubiCloudConfig.userInfo,
+        baseURL: String = WubiCloudConfig.baseURL
+    ) async throws -> [ExtraWordItem] {
+        guard let userInfo, userInfo.isLoggedIn else { throw APIError.notLoggedIn }
+        let url = try makeURL(base: baseURL, path: "wubi/word/export-extra")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        applyAuth(userInfo, to: &request)
+        request.httpBody = Data("{}".utf8)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validateHTTP(response)
+        let envelope = try JSONDecoder().decode(Envelope<[ExtraWordItem]>.self, from: data)
+        guard envelope.success, let list = envelope.data else {
+            throw APIError.serverMessage(envelope.message ?? "拉取扩展词库失败")
+        }
+        return list
+    }
+
     // MARK: - Helpers
 
     private static func makeURL(base: String, path: String) throws -> URL {

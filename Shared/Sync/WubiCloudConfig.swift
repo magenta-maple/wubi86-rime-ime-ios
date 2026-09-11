@@ -17,11 +17,14 @@ enum WubiCloudConfig {
     static let defaultBaseURL = "https://kylebing.cn/portal/"
     /// 与桌面端默认同步文件名一致
     static let syncDictFileName = "wubi86_jidian_user.dict.yaml"
+    /// 线上扩展词库镜像文件（只拉取，不双向同步）
+    static let extraDictFileName = "wubi86_jidian_extra.dict.yaml"
     static let syncMaxContentLength = 40_000
 
     private static let baseURLKey = "wubi.cloud.baseURL"
     private static let userInfoKey = "wubi.cloud.userInfo"
     private static let lastSyncAtKey = "wubi.cloud.lastSyncAt"
+    private static let lastExtraPullAtKey = "wubi.cloud.lastExtraPullAt"
 
     private static var defaults: UserDefaults {
         UserDefaults.standard
@@ -72,6 +75,20 @@ enum WubiCloudConfig {
                 defaults.set(newValue.timeIntervalSince1970, forKey: lastSyncAtKey)
             } else {
                 defaults.removeObject(forKey: lastSyncAtKey)
+            }
+        }
+    }
+
+    static var lastExtraPullAt: Date? {
+        get {
+            let t = defaults.double(forKey: lastExtraPullAtKey)
+            return t > 0 ? Date(timeIntervalSince1970: t) : nil
+        }
+        set {
+            if let newValue {
+                defaults.set(newValue.timeIntervalSince1970, forKey: lastExtraPullAtKey)
+            } else {
+                defaults.removeObject(forKey: lastExtraPullAtKey)
             }
         }
     }

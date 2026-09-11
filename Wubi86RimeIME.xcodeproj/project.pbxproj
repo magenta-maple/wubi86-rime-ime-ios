@@ -61,6 +61,7 @@
 		C1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */; };
 		C1CLOUDSYNC0000000000005 /* DictSyncDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */; };
 		C1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */; };
+		C1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -140,6 +141,7 @@
 		F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WubiCloudAPI.swift; sourceTree = "<group>"; };
 		F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictSyncDiff.swift; sourceTree = "<group>"; };
 		F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDictSyncController.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtraDictUpdater.swift; sourceTree = "<group>"; };
 		F1RIMEDEPLOY000000000003 /* RimeMaintenanceDeployer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeMaintenanceDeployer.h; sourceTree = "<group>"; };
 		F1APPBRIDGING00000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -229,6 +231,7 @@
 				F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */,
 				F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */,
 				F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */,
+				F1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift */,
 			);
 			path = Sync;
 			sourceTree = "<group>";
@@ -422,6 +425,7 @@
 				C1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift in Sources */,
 				C1CLOUDSYNC0000000000005 /* DictSyncDiff.swift in Sources */,
 				C1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift in Sources */,
+				C1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift in Sources */,
 				C1RIMESYNC00000000000001 /* RimeFileSyncView.swift in Sources */,
 				C1RIMESYNC00000000000002 /* RimeFileSyncServer.swift in Sources */,
 				C1RIMESYNC00000000000003 /* RimeFileStore.swift in Sources */,

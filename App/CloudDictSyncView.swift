@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// 用户词库云端同步：先对比差异，再选方向
+/// 云端词库：用户词双向同步 + 扩展词库仅拉取
 struct CloudDictSyncView: View {
     @StateObject private var controller = CloudDictSyncController()
     @State private var refreshTick = 0
+    @State private var isPullingExtra = false
+    @State private var extraMessage: String?
+    @State private var extraIsError = false
 
     private var loggedIn: Bool { WubiCloudConfig.isLoggedIn }
     private var userLabel: String {
@@ -26,19 +29,53 @@ struct CloudDictSyncView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+            } header: {
+                Text("账号")
+            } footer: {
+                Text("与码表助手共用 portal 账号。")
+            }
+
+            // 扩展词库：线上镜像，只拉不推
+            Section {
+                LabeledContent("本地词条", value: "\(ExtraDictUpdater.localEntryCount())")
+                if let last = WubiCloudConfig.lastExtraPullAt {
+                    LabeledContent("上次更新") {
+                        Text(last, style: .relative)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Button {
+                    Task { await pullExtraDict() }
+                } label: {
+                    if isPullingExtra {
+                        HStack {
+                            ProgressView()
+                            Text("正在拉取…")
+                        }
+                    } else {
+                        Label("从线上更新扩展词库", systemImage: "arrow.down.circle")
+                    }
+                }
+                .disabled(!loggedIn || isPullingExtra || controller.isApplying)
+                if let extraMessage {
+                    Text(extraMessage)
+                        .font(.footnote)
+                        .foregroundStyle(extraIsError ? .red : .secondary)
+                }
+            } header: {
+                Text("扩展词库")
+            } footer: {
+                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步。")
+            }
+            .id("extra-\(refreshTick)")
+
+            Section {
                 if let last = WubiCloudConfig.lastSyncAt {
                     LabeledContent("上次同步") {
                         Text(last, style: .relative)
                             .foregroundStyle(.secondary)
                     }
                 }
-            } header: {
-                Text("账号")
-            } footer: {
-                Text("同步对象：\(WubiCloudConfig.syncDictFileName)（与码表助手用户词库一致）")
-            }
-
-            Section {
                 Button {
                     Task { await controller.compareWithRemote() }
                 } label: {
@@ -74,9 +111,9 @@ struct CloudDictSyncView: View {
                 }
                 .disabled(!loggedIn || controller.isApplying)
             } header: {
-                Text("同步")
+                Text("用户词库同步")
             } footer: {
-                Text("推荐先「对比差异」，确认仅本地 / 仅云端 / 内容不同后再选方向。")
+                Text("对象：\(WubiCloudConfig.syncDictFileName)。推荐先对比差异再选方向。")
             }
 
             if let msg = controller.statusMessage {
@@ -91,11 +128,11 @@ struct CloudDictSyncView: View {
                 LabeledContent("本地词条", value: "\(local.entryCount)")
                 LabeledContent("分组", value: "\(local.groups.count)")
             } header: {
-                Text("本地概览")
+                Text("用户词库概览")
             }
             .id(refreshTick)
         }
-        .navigationTitle("词库同步")
+        .navigationTitle("云端词库")
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if controller.isApplying {
@@ -114,6 +151,27 @@ struct CloudDictSyncView: View {
             if !open { refreshTick += 1 }
         }
         .onAppear { refreshTick += 1 }
+    }
+
+    private func pullExtraDict() async {
+        guard loggedIn else {
+            extraMessage = "未登录，请先登录"
+            extraIsError = true
+            return
+        }
+        isPullingExtra = true
+        extraMessage = nil
+        defer { isPullingExtra = false }
+        do {
+            let items = try await WubiCloudAPI.pullExtraDict()
+            let result = try ExtraDictUpdater.applyOnlineItems(items)
+            extraIsError = false
+            extraMessage = "已更新扩展词库：\(result.wordCount) 条，\(result.groupCount) 组，并已部署"
+            refreshTick += 1
+        } catch {
+            extraIsError = true
+            extraMessage = error.localizedDescription
+        }
     }
 }
 

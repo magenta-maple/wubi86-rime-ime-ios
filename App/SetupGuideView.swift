@@ -155,7 +155,7 @@ struct SetupGuideView: View {
                     NavigationLink("管理用户词") {
                         UserLexiconView()
                     }
-                    NavigationLink("词库同步") {
+                    NavigationLink("云端词库") {
                         CloudDictSyncView()
                     }
                 }

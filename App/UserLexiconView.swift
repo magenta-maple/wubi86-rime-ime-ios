@@ -27,7 +27,7 @@ struct UserLexiconView: View {
                 NavigationLink("主词库 / 自动编码") {
                     MainDictSettingsView()
                 }
-                NavigationLink("云端同步") {
+                NavigationLink("云端词库") {
                     CloudDictSyncView()
                 }
                 Toggle("分组目录", isOn: Binding(

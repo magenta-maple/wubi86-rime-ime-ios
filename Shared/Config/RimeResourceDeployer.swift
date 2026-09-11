@@ -72,7 +72,9 @@ enum RimeResourceDeployer {
             let name = file.lastPathComponent
             let dest = user.appendingPathComponent(name)
             let isUserDict = name.hasPrefix("wubi86_jidian_user")
-            if isUserDict, !overwriteUserDict, fm.fileExists(atPath: dest.path) {
+            // 扩展词库可能已从线上拉取，常规同步不要覆盖；复位时 overwriteUserDict=true 会恢复内置
+            let isExtraDict = name == "wubi86_jidian_extra.dict.yaml"
+            if (isUserDict || isExtraDict), !overwriteUserDict, fm.fileExists(atPath: dest.path) {
                 continue
             }
             if fm.fileExists(atPath: dest.path) {
