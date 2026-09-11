@@ -27,6 +27,9 @@ struct UserLexiconView: View {
                 NavigationLink("主词库 / 自动编码") {
                     MainDictSettingsView()
                 }
+                NavigationLink("云端同步") {
+                    CloudDictSyncView()
+                }
                 Toggle("分组目录", isOn: Binding(
                     get: { document.isGroupMode },
                     set: { setGroupMode($0) }

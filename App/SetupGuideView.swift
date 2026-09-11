@@ -155,6 +155,9 @@ struct SetupGuideView: View {
                     NavigationLink("管理用户词") {
                         UserLexiconView()
                     }
+                    NavigationLink("词库同步") {
+                        CloudDictSyncView()
+                    }
                 }
 
                 // 部署放最外层，配置文件管理挨着

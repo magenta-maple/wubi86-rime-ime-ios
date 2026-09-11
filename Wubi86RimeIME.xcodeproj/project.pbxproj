@@ -55,6 +55,12 @@
 		C1RIMESYNC00000000000005 /* LocalNetworkAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMESYNC00000000000005 /* LocalNetworkAddress.swift */; };
 		C1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm */; };
 		C1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift */; };
+		C1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */; };
+		C1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */; };
+		C1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift */; };
+		C1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */; };
+		C1CLOUDSYNC0000000000005 /* DictSyncDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */; };
+		C1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -128,6 +134,12 @@
 		F1RIMESYNC00000000000005 /* LocalNetworkAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNetworkAddress.swift; sourceTree = "<group>"; };
 		F1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = RimeMaintenanceDeployer.mm; sourceTree = "<group>"; };
 		F1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeConfigDeploy.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncSettingsView.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDictSyncView.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WubiCloudConfig.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WubiCloudAPI.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictSyncDiff.swift; sourceTree = "<group>"; };
+		F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDictSyncController.swift; sourceTree = "<group>"; };
 		F1RIMEDEPLOY000000000003 /* RimeMaintenanceDeployer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeMaintenanceDeployer.h; sourceTree = "<group>"; };
 		F1APPBRIDGING00000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -171,6 +183,8 @@
 				B10000000000000000000002 /* SetupGuideView.swift */,
 				EDDB77D96DC34086ADB63EE9 /* UserLexiconView.swift */,
 				F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */,
+				F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */,
+				F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */,
 				F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */,
 				F1RIMESYNC00000000000002 /* RimeFileSyncServer.swift */,
 				F1RIMESYNC00000000000003 /* RimeFileStore.swift */,
@@ -203,8 +217,20 @@
 			children = (
 				H10000000000000000000009 /* Config */,
 				H1000000000000000000000A /* Lexicon */,
+				H1000000000000000000000B /* Sync */,
 			);
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		H1000000000000000000000B /* Sync */ = {
+			isa = PBXGroup;
+			children = (
+				F1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift */,
+				F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */,
+				F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */,
+				F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */,
+			);
+			path = Sync;
 			sourceTree = "<group>";
 		};
 		H10000000000000000000005 /* Products */ = {
@@ -390,6 +416,12 @@
 				A88A3BB3A67A4ECBB390F276 /* UserDictWriter+Active.swift in Sources */,
 				C1WUBIENCODE000000000001 /* WubiDictEncoder.swift in Sources */,
 				C1MAINDICTSET00000000001 /* MainDictSettingsView.swift in Sources */,
+				C1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift in Sources */,
+				C1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift in Sources */,
+				C1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift in Sources */,
+				C1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift in Sources */,
+				C1CLOUDSYNC0000000000005 /* DictSyncDiff.swift in Sources */,
+				C1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift in Sources */,
 				C1RIMESYNC00000000000001 /* RimeFileSyncView.swift in Sources */,
 				C1RIMESYNC00000000000002 /* RimeFileSyncServer.swift in Sources */,
 				C1RIMESYNC00000000000003 /* RimeFileStore.swift in Sources */,
