@@ -1,0 +1,680 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000000000000000000001 /* Wubi86RimeIMEApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000001 /* Wubi86RimeIMEApp.swift */; };
+		A10000000000000000000002 /* SetupGuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000002 /* SetupGuideView.swift */; };
+		A10000000000000000000003 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000003 /* Assets.xcassets */; };
+		A10000000000000000000004 /* KeyboardExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = B10000000000000000000020 /* KeyboardExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000010 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000010 /* KeyboardViewController.swift */; };
+		A10000000000000000000011 /* SystemLikeKeyboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000011 /* SystemLikeKeyboardView.swift */; };
+		A10000000000000000000012 /* KeyCapView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000012 /* KeyCapView.swift */; };
+		A10000000000000000000013 /* PopupPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000013 /* PopupPreviewView.swift */; };
+		A10000000000000000000014 /* CandidateBarView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000014 /* CandidateBarView.swift */; };
+		A10000000000000000000015 /* KeyboardTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000015 /* KeyboardTheme.swift */; };
+		A10000000000000000000016 /* KeyEventMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000016 /* KeyEventMapper.swift */; };
+		A10000000000000000000017 /* InputFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000017 /* InputFeedback.swift */; };
+		C1DATETIME00000000000001 /* DateTimeCandidates.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1DATETIME00000000000001 /* DateTimeCandidates.swift */; };
+		A10000000000000000000018 /* TextProxyAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000018 /* TextProxyAdapter.swift */; };
+		A10000000000000000000019 /* RimeEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000019 /* RimeEngine.swift */; };
+		A1000000000000000000001A /* RimeEngineStub.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1000000000000000000001A /* RimeEngineStub.swift */; };
+		A10000000000000000000030 /* AppGroupPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* AppGroupPaths.swift */; };
+		A1KBPREFS000000000000001 /* KeyboardPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1KBPREFS000000000000001 /* KeyboardPrefs.swift */; };
+		A1KBPREFS000000000000002 /* KeyboardPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1KBPREFS000000000000001 /* KeyboardPrefs.swift */; };
+		A10000000000000000000031 /* DictModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* DictModels.swift */; };
+		A10000000000000000000032 /* UserDictWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* UserDictWriter.swift */; };
+		A10000000000000000000040 /* AppGroupPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000030 /* AppGroupPaths.swift */; };
+		A10000000000000000000041 /* DictModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000031 /* DictModels.swift */; };
+		A10000000000000000000042 /* UserDictWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000032 /* UserDictWriter.swift */; };
+
+		B0D0693C3A934C5BA02EA535 /* librime-static.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 88B9BEA792914417B554A61A /* librime-static.xcframework */; };
+		64998D6A01E24BA29223EFAF /* librime-static.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 88B9BEA792914417B554A61A /* librime-static.xcframework */; };
+		7C6569F906644CECB0189561 /* RimeBridge.mm in Sources */ = {isa = PBXBuildFile; fileRef = CDF749C589204668AAF57798 /* RimeBridge.mm */; };
+		4E74F191A30B4D6F86138DF2 /* RimeEngineLibrime.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C8B2E0BF62B4CAB8F59AB42 /* RimeEngineLibrime.swift */; };
+		A5B245CBD570407BAB4FFFBA /* RimeResourceDeployer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69CBCF2FF92C4EBB8AEA39D0 /* RimeResourceDeployer.swift */; };
+		BAEB3E6C688B46FFB4CCEF91 /* RimeResourceDeployer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69CBCF2FF92C4EBB8AEA39D0 /* RimeResourceDeployer.swift */; };
+		A88A3BB3A67A4ECBB390F276 /* UserDictWriter+Active.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCC71EEA1E442CAA671353A /* UserDictWriter+Active.swift */; };
+		B6DEFB28FE1F4BD6AC39F32C /* UserDictWriter+Active.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCC71EEA1E442CAA671353A /* UserDictWriter+Active.swift */; };
+		312D10C06C6E41FAB02DAE6D /* UserLexiconView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDDB77D96DC34086ADB63EE9 /* UserLexiconView.swift */; };
+		276B5B304A0C453EA685EECF /* Rime in Resources */ = {isa = PBXBuildFile; fileRef = F751E264E83646F491DD382D /* Rime */; };
+		C586428A215049E7B8844733 /* Rime in Resources */ = {isa = PBXBuildFile; fileRef = F751E264E83646F491DD382D /* Rime */; };
+		EC0F56113F33418299E47969 /* AddWordPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB1C791719694EC1A47699BA /* AddWordPanelView.swift */; };
+		039EAADE7CF642ACA09AB0D5 /* CandidateExpandPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */; };
+		C1WUBIENCODE000000000001 /* WubiDictEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */; };
+		C1WUBIENCODE000000000002 /* WubiDictEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */; };
+		C1MAINDICTSET00000000001 /* MainDictSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */; };
+		C1RIMESYNC00000000000001 /* RimeFileSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */; };
+		C1RIMESYNC00000000000002 /* RimeFileSyncServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMESYNC00000000000002 /* RimeFileSyncServer.swift */; };
+		C1RIMESYNC00000000000003 /* RimeFileStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMESYNC00000000000003 /* RimeFileStore.swift */; };
+		C1RIMESYNC00000000000004 /* RimeFileManagerPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMESYNC00000000000004 /* RimeFileManagerPage.swift */; };
+		C1RIMESYNC00000000000005 /* LocalNetworkAddress.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMESYNC00000000000005 /* LocalNetworkAddress.swift */; };
+		C1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm */; };
+		C1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C10000000000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E10000000000000000000002;
+			remoteInfo = KeyboardExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		F10000000000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000000000000000000004 /* KeyboardExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		B10000000000000000000001 /* Wubi86RimeIMEApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wubi86RimeIMEApp.swift; sourceTree = "<group>"; };
+		B10000000000000000000002 /* SetupGuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupGuideView.swift; sourceTree = "<group>"; };
+		B10000000000000000000003 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B10000000000000000000004 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B10000000000000000000005 /* Wubi86RimeIME.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Wubi86RimeIME.entitlements; sourceTree = "<group>"; };
+		B10000000000000000000010 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		B10000000000000000000011 /* SystemLikeKeyboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemLikeKeyboardView.swift; sourceTree = "<group>"; };
+		B10000000000000000000012 /* KeyCapView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyCapView.swift; sourceTree = "<group>"; };
+		B10000000000000000000013 /* PopupPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PopupPreviewView.swift; sourceTree = "<group>"; };
+		B10000000000000000000014 /* CandidateBarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidateBarView.swift; sourceTree = "<group>"; };
+		B10000000000000000000015 /* KeyboardTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardTheme.swift; sourceTree = "<group>"; };
+		B10000000000000000000016 /* KeyEventMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyEventMapper.swift; sourceTree = "<group>"; };
+		B10000000000000000000017 /* InputFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputFeedback.swift; sourceTree = "<group>"; };
+		F1DATETIME00000000000001 /* DateTimeCandidates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateTimeCandidates.swift; sourceTree = "<group>"; };
+		B10000000000000000000018 /* TextProxyAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TextProxyAdapter.swift; sourceTree = "<group>"; };
+		B10000000000000000000019 /* RimeEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeEngine.swift; sourceTree = "<group>"; };
+		B1000000000000000000001A /* RimeEngineStub.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeEngineStub.swift; sourceTree = "<group>"; };
+		B1000000000000000000001B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B1000000000000000000001C /* KeyboardExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = KeyboardExtension.entitlements; sourceTree = "<group>"; };
+		B10000000000000000000020 /* KeyboardExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KeyboardExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000021 /* Wubi86RimeIME.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Wubi86RimeIME.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000000000000000000030 /* AppGroupPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppGroupPaths.swift; sourceTree = "<group>"; };
+		B1KBPREFS000000000000001 /* KeyboardPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardPrefs.swift; sourceTree = "<group>"; };
+		B10000000000000000000031 /* DictModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictModels.swift; sourceTree = "<group>"; };
+		B10000000000000000000032 /* UserDictWriter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDictWriter.swift; sourceTree = "<group>"; };
+
+		88B9BEA792914417B554A61A /* librime-static.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = "librime-static.xcframework"; path = "Vendor/librime-static.xcframework"; sourceTree = "<group>"; };
+		6660163C3CAB4CA381DEB9C3 /* RimeBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeBridge.h; sourceTree = "<group>"; };
+		CDF749C589204668AAF57798 /* RimeBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = RimeBridge.mm; sourceTree = "<group>"; };
+		6C8B2E0BF62B4CAB8F59AB42 /* RimeEngineLibrime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeEngineLibrime.swift; sourceTree = "<group>"; };
+		69CBCF2FF92C4EBB8AEA39D0 /* RimeResourceDeployer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeResourceDeployer.swift; sourceTree = "<group>"; };
+		ADCC71EEA1E442CAA671353A /* UserDictWriter+Active.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "UserDictWriter+Active.swift"; sourceTree = "<group>"; };
+		EDDB77D96DC34086ADB63EE9 /* UserLexiconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserLexiconView.swift; sourceTree = "<group>"; };
+		2D7F6470688340269CE6DE68 /* KeyboardExtension-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "KeyboardExtension-Bridging-Header.h"; sourceTree = "<group>"; };
+		F751E264E83646F491DD382D /* Rime */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Rime; path = Resources/Rime; sourceTree = "<group>"; };
+		DB1C791719694EC1A47699BA /* AddWordPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddWordPanelView.swift; sourceTree = "<group>"; };
+		1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidateExpandPanelView.swift; sourceTree = "<group>"; };
+		F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WubiDictEncoder.swift; sourceTree = "<group>"; };
+		F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainDictSettingsView.swift; sourceTree = "<group>"; };
+		F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeFileSyncView.swift; sourceTree = "<group>"; };
+		F1RIMESYNC00000000000002 /* RimeFileSyncServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeFileSyncServer.swift; sourceTree = "<group>"; };
+		F1RIMESYNC00000000000003 /* RimeFileStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeFileStore.swift; sourceTree = "<group>"; };
+		F1RIMESYNC00000000000004 /* RimeFileManagerPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeFileManagerPage.swift; sourceTree = "<group>"; };
+		F1RIMESYNC00000000000005 /* LocalNetworkAddress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalNetworkAddress.swift; sourceTree = "<group>"; };
+		F1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = RimeMaintenanceDeployer.mm; sourceTree = "<group>"; };
+		F1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeConfigDeploy.swift; sourceTree = "<group>"; };
+		F1RIMEDEPLOY000000000003 /* RimeMaintenanceDeployer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeMaintenanceDeployer.h; sourceTree = "<group>"; };
+		F1APPBRIDGING00000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		G10000000000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B0D0693C3A934C5BA02EA535 /* librime-static.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		G10000000000000000000002 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				64998D6A01E24BA29223EFAF /* librime-static.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		H10000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				H10000000000000000000002 /* App */,
+				H10000000000000000000003 /* KeyboardExtension */,
+				H10000000000000000000004 /* Shared */,
+				F751E264E83646F491DD382D /* Rime */,
+				88B9BEA792914417B554A61A /* librime-static.xcframework */,
+				H10000000000000000000005 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		H10000000000000000000002 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000001 /* Wubi86RimeIMEApp.swift */,
+				B10000000000000000000002 /* SetupGuideView.swift */,
+				EDDB77D96DC34086ADB63EE9 /* UserLexiconView.swift */,
+				F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */,
+				F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */,
+				F1RIMESYNC00000000000002 /* RimeFileSyncServer.swift */,
+				F1RIMESYNC00000000000003 /* RimeFileStore.swift */,
+				F1RIMESYNC00000000000004 /* RimeFileManagerPage.swift */,
+				F1RIMESYNC00000000000005 /* LocalNetworkAddress.swift */,
+				F1APPBRIDGING00000000001 /* App-Bridging-Header.h */,
+				B10000000000000000000003 /* Assets.xcassets */,
+				B10000000000000000000004 /* Info.plist */,
+				B10000000000000000000005 /* Wubi86RimeIME.entitlements */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000003 /* KeyboardExtension */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000010 /* KeyboardViewController.swift */,
+				H10000000000000000000006 /* UI */,
+				H10000000000000000000007 /* Input */,
+				H10000000000000000000008 /* Engine */,
+				B1000000000000000000001B /* Info.plist */,
+				B1000000000000000000001C /* KeyboardExtension.entitlements */,
+				2D7F6470688340269CE6DE68 /* KeyboardExtension-Bridging-Header.h */,
+			);
+			path = KeyboardExtension;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000004 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				H10000000000000000000009 /* Config */,
+				H1000000000000000000000A /* Lexicon */,
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000005 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000021 /* Wubi86RimeIME.app */,
+				B10000000000000000000020 /* KeyboardExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000006 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000011 /* SystemLikeKeyboardView.swift */,
+				B10000000000000000000012 /* KeyCapView.swift */,
+				B10000000000000000000013 /* PopupPreviewView.swift */,
+				B10000000000000000000014 /* CandidateBarView.swift */,
+				1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */,
+				B10000000000000000000015 /* KeyboardTheme.swift */,
+				DB1C791719694EC1A47699BA /* AddWordPanelView.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000007 /* Input */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000016 /* KeyEventMapper.swift */,
+				B10000000000000000000017 /* InputFeedback.swift */,
+				B10000000000000000000018 /* TextProxyAdapter.swift */,
+				F1DATETIME00000000000001 /* DateTimeCandidates.swift */,
+			);
+			path = Input;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000008 /* Engine */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000019 /* RimeEngine.swift */,
+				B1000000000000000000001A /* RimeEngineStub.swift */,
+				6C8B2E0BF62B4CAB8F59AB42 /* RimeEngineLibrime.swift */,
+				6660163C3CAB4CA381DEB9C3 /* RimeBridge.h */,
+				CDF749C589204668AAF57798 /* RimeBridge.mm */,
+			);
+			path = Engine;
+			sourceTree = "<group>";
+		};
+		H10000000000000000000009 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000030 /* AppGroupPaths.swift */,
+				B1KBPREFS000000000000001 /* KeyboardPrefs.swift */,
+				69CBCF2FF92C4EBB8AEA39D0 /* RimeResourceDeployer.swift */,
+				F1RIMEDEPLOY000000000003 /* RimeMaintenanceDeployer.h */,
+				F1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm */,
+				F1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		H1000000000000000000000A /* Lexicon */ = {
+			isa = PBXGroup;
+			children = (
+				B10000000000000000000031 /* DictModels.swift */,
+				B10000000000000000000032 /* UserDictWriter.swift */,
+				ADCC71EEA1E442CAA671353A /* UserDictWriter+Active.swift */,
+				F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */,
+			);
+			path = Lexicon;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E10000000000000000000001 /* Wubi86RimeIME */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = I10000000000000000000001 /* Build configuration list for PBXNativeTarget "Wubi86RimeIME" */;
+			buildPhases = (
+				J10000000000000000000001 /* Sources */,
+				G10000000000000000000001 /* Frameworks */,
+				J10000000000000000000002 /* Resources */,
+				F10000000000000000000001 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				K10000000000000000000001 /* PBXTargetDependency */,
+			);
+			name = Wubi86RimeIME;
+			productName = Wubi86RimeIME;
+			productReference = B10000000000000000000021 /* Wubi86RimeIME.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E10000000000000000000002 /* KeyboardExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = I10000000000000000000002 /* Build configuration list for PBXNativeTarget "KeyboardExtension" */;
+			buildPhases = (
+				J10000000000000000000003 /* Sources */,
+				G10000000000000000000002 /* Frameworks */,
+				J10000000000000000000004 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KeyboardExtension;
+			productName = KeyboardExtension;
+			productReference = B10000000000000000000020 /* KeyboardExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		D10000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2600;
+				LastUpgradeCheck = 2600;
+				TargetAttributes = {
+					E10000000000000000000001 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+					E10000000000000000000002 = {
+						CreatedOnToolsVersion = 26.0;
+					};
+				};
+			};
+			buildConfigurationList = I10000000000000000000003 /* Build configuration list for PBXProject "Wubi86RimeIME" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = H10000000000000000000001;
+			productRefGroup = H10000000000000000000005 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E10000000000000000000001 /* Wubi86RimeIME */,
+				E10000000000000000000002 /* KeyboardExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		J10000000000000000000002 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000003 /* Assets.xcassets in Resources */,
+				276B5B304A0C453EA685EECF /* Rime in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		J10000000000000000000004 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C586428A215049E7B8844733 /* Rime in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		J10000000000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000001 /* Wubi86RimeIMEApp.swift in Sources */,
+				A10000000000000000000002 /* SetupGuideView.swift in Sources */,
+				312D10C06C6E41FAB02DAE6D /* UserLexiconView.swift in Sources */,
+				A10000000000000000000030 /* AppGroupPaths.swift in Sources */,
+				A1KBPREFS000000000000001 /* KeyboardPrefs.swift in Sources */,
+				A5B245CBD570407BAB4FFFBA /* RimeResourceDeployer.swift in Sources */,
+				A10000000000000000000031 /* DictModels.swift in Sources */,
+				A10000000000000000000032 /* UserDictWriter.swift in Sources */,
+				A88A3BB3A67A4ECBB390F276 /* UserDictWriter+Active.swift in Sources */,
+				C1WUBIENCODE000000000001 /* WubiDictEncoder.swift in Sources */,
+				C1MAINDICTSET00000000001 /* MainDictSettingsView.swift in Sources */,
+				C1RIMESYNC00000000000001 /* RimeFileSyncView.swift in Sources */,
+				C1RIMESYNC00000000000002 /* RimeFileSyncServer.swift in Sources */,
+				C1RIMESYNC00000000000003 /* RimeFileStore.swift in Sources */,
+				C1RIMESYNC00000000000004 /* RimeFileManagerPage.swift in Sources */,
+				C1RIMESYNC00000000000005 /* LocalNetworkAddress.swift in Sources */,
+				C1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm in Sources */,
+				C1RIMEDEPLOY000000000002 /* RimeConfigDeploy.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		J10000000000000000000003 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000000000000000000010 /* KeyboardViewController.swift in Sources */,
+				A10000000000000000000011 /* SystemLikeKeyboardView.swift in Sources */,
+				A10000000000000000000012 /* KeyCapView.swift in Sources */,
+				A10000000000000000000013 /* PopupPreviewView.swift in Sources */,
+				A10000000000000000000014 /* CandidateBarView.swift in Sources */,
+				039EAADE7CF642ACA09AB0D5 /* CandidateExpandPanelView.swift in Sources */,
+				A10000000000000000000015 /* KeyboardTheme.swift in Sources */,
+				EC0F56113F33418299E47969 /* AddWordPanelView.swift in Sources */,
+				A10000000000000000000016 /* KeyEventMapper.swift in Sources */,
+				A10000000000000000000017 /* InputFeedback.swift in Sources */,
+				C1DATETIME00000000000001 /* DateTimeCandidates.swift in Sources */,
+				A10000000000000000000018 /* TextProxyAdapter.swift in Sources */,
+				A10000000000000000000019 /* RimeEngine.swift in Sources */,
+				A1000000000000000000001A /* RimeEngineStub.swift in Sources */,
+				4E74F191A30B4D6F86138DF2 /* RimeEngineLibrime.swift in Sources */,
+				7C6569F906644CECB0189561 /* RimeBridge.mm in Sources */,
+				A10000000000000000000040 /* AppGroupPaths.swift in Sources */,
+				A1KBPREFS000000000000002 /* KeyboardPrefs.swift in Sources */,
+				BAEB3E6C688B46FFB4CCEF91 /* RimeResourceDeployer.swift in Sources */,
+				A10000000000000000000041 /* DictModels.swift in Sources */,
+				A10000000000000000000042 /* UserDictWriter.swift in Sources */,
+				B6DEFB28FE1F4BD6AC39F32C /* UserDictWriter+Active.swift in Sources */,
+				C1WUBIENCODE000000000002 /* WubiDictEncoder.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		K10000000000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E10000000000000000000002 /* KeyboardExtension */;
+			targetProxy = C10000000000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		L10000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		L10000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		L10000000000000000000003 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Wubi86RimeIME.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 4J6QFDHMK2;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor/librime-headers",
+				);
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "玫枫五笔";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				USER_HEADER_SEARCH_PATHS = (
+					"$(PROJECT_DIR)/Vendor/librime-headers",
+					"$(PROJECT_DIR)/Shared/Config",
+				);
+			};
+			name = Debug;
+		};
+		L10000000000000000000004 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Wubi86RimeIME.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 4J6QFDHMK2;
+				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor/librime-headers",
+				);
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "玫枫五笔";
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				USER_HEADER_SEARCH_PATHS = (
+					"$(PROJECT_DIR)/Vendor/librime-headers",
+					"$(PROJECT_DIR)/Shared/Config",
+				);
+			};
+			name = Release;
+		};
+		L10000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "KeyboardExtension/KeyboardExtension-Bridging-Header.h";
+				USER_HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/KeyboardExtension",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor/librime-headers",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				CODE_SIGN_ENTITLEMENTS = KeyboardExtension/KeyboardExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 4J6QFDHMK2;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KeyboardExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "玫枫五笔";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		L10000000000000000000006 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
+				CLANG_ENABLE_MODULES = YES;
+				SWIFT_OBJC_BRIDGING_HEADER = "KeyboardExtension/KeyboardExtension-Bridging-Header.h";
+				USER_HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/KeyboardExtension",
+				);
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(PROJECT_DIR)/Vendor/librime-headers",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+				);
+				CODE_SIGN_ENTITLEMENTS = KeyboardExtension/KeyboardExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 4J6QFDHMK2;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = KeyboardExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "玫枫五笔";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		I10000000000000000000001 /* Build configuration list for PBXNativeTarget "Wubi86RimeIME" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				L10000000000000000000003 /* Debug */,
+				L10000000000000000000004 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		I10000000000000000000002 /* Build configuration list for PBXNativeTarget "KeyboardExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				L10000000000000000000005 /* Debug */,
+				L10000000000000000000006 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		I10000000000000000000003 /* Build configuration list for PBXProject "Wubi86RimeIME" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				L10000000000000000000001 /* Debug */,
+				L10000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = D10000000000000000000001 /* Project object */;
+}
