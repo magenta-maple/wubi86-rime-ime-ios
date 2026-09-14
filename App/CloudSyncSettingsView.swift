@@ -31,6 +31,16 @@ struct CloudSyncSettingsView: View {
                     LabeledContent("uid", value: "\(user.uid)")
                     LabeledContent("昵称", value: user.nickname.isEmpty ? "—" : user.nickname)
                     LabeledContent("邮箱", value: user.email)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("JWT")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(user.token)
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(3)
+                            .textSelection(.enabled)
+                    }
                     Button("退出登录", role: .destructive) {
                         WubiCloudConfig.logout()
                         password = ""
@@ -63,7 +73,7 @@ struct CloudSyncSettingsView: View {
                 } header: {
                     Text("登录")
                 } footer: {
-                    Text("账号请前往 https://kylebing.cn/diary 注册，与码表助手共用。")
+                    Text("portal-go JWT 鉴权。若曾用旧版登录，请重新登录一次。账号：https://kylebing.cn/diary")
                 }
             }
 

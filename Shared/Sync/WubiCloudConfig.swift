@@ -5,11 +5,43 @@ struct WubiCloudUserInfo: Codable, Equatable {
     var uid: Int
     var email: String
     var nickname: String
-    /// 服务端下发的 token，请求头 Diary-Token 使用
-    var password: String
+    /// portal-go JWT；请求头 Authorization: Bearer <token>
+    var token: String
 
     var isLoggedIn: Bool {
-        uid > 0 && !password.isEmpty
+        uid > 0 && !token.isEmpty
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case uid, email, nickname, token, password
+    }
+
+    init(uid: Int, email: String, nickname: String, token: String) {
+        self.uid = uid
+        self.email = email
+        self.nickname = nickname
+        self.token = token
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uid = try c.decode(Int.self, forKey: .uid)
+        email = try c.decodeIfPresent(String.self, forKey: .email) ?? ""
+        nickname = try c.decodeIfPresent(String.self, forKey: .nickname) ?? ""
+        // 仅认 JWT token；旧版 Diary-Token 存于 password，已失效需重新登录
+        if let jwt = try c.decodeIfPresent(String.self, forKey: .token), !jwt.isEmpty {
+            token = jwt
+        } else {
+            token = ""
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(uid, forKey: .uid)
+        try c.encode(email, forKey: .email)
+        try c.encode(nickname, forKey: .nickname)
+        try c.encode(token, forKey: .token)
     }
 }
 
@@ -50,7 +82,16 @@ enum WubiCloudConfig {
     static var userInfo: WubiCloudUserInfo? {
         get {
             guard let data = defaults.data(forKey: userInfoKey) else { return nil }
-            return try? JSONDecoder().decode(WubiCloudUserInfo.self, from: data)
+            guard let info = try? JSONDecoder().decode(WubiCloudUserInfo.self, from: data) else {
+                defaults.removeObject(forKey: userInfoKey)
+                return nil
+            }
+            // 无 JWT 的旧会话视为未登录并清掉
+            guard info.isLoggedIn else {
+                defaults.removeObject(forKey: userInfoKey)
+                return nil
+            }
+            return info
         }
         set {
             if let newValue, let data = try? JSONEncoder().encode(newValue) {
@@ -91,6 +132,14 @@ enum WubiCloudConfig {
                 defaults.removeObject(forKey: lastExtraPullAtKey)
             }
         }
+    }
+
+    /// 写回续签 JWT（对齐码表助手 persistRenewedUserToken）
+    static func updateTokenIfNeeded(_ token: String) {
+        guard !token.isEmpty else { return }
+        guard var info = userInfo, info.token != token else { return }
+        info.token = token
+        userInfo = info
     }
 
     static func logout() {

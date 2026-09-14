@@ -9,22 +9,50 @@ protocol CandidateBarViewDelegate: AnyObject {
     func candidateBarDidSaveAddWord(_ bar: CandidateBarView)
 }
 
-/// 候选词 chip（无序号，大字）
+/// 候选词 chip（无序号，大字）；首个 chip 可挂编码，左缘与词条对齐
 private final class CandidateChipView: UIControl {
     private let textLabel = UILabel()
+    private let codeLabel = UILabel()
+    private let codeHitButton = UIButton(type: .custom)
     private var theme = KeyboardTheme.current(style: .light)
+    var onCodeTap: (() -> Void)?
 
     init(text: String) {
         super.init(frame: .zero)
+        clipsToBounds = false
+
         textLabel.text = text
         textLabel.font = .systemFont(ofSize: 20, weight: .medium)
         textLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(textLabel)
+
+        // 编码贴在词条上方，leading 与词条约束对齐，不占 chip 高度
+        codeLabel.font = .monospacedSystemFont(ofSize: 8, weight: .regular)
+        codeLabel.textAlignment = .left
+        codeLabel.isHidden = true
+        codeLabel.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(codeLabel)
+
+        codeHitButton.isHidden = true
+        codeHitButton.translatesAutoresizingMaskIntoConstraints = false
+        codeHitButton.addTarget(self, action: #selector(codeHit), for: .touchUpInside)
+        addSubview(codeHitButton)
+
         NSLayoutConstraint.activate([
             textLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
             textLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
             textLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 28)
+            heightAnchor.constraint(equalToConstant: 28),
+
+            // 左缘与词条对齐；底边下压贴紧词条顶
+            codeLabel.leadingAnchor.constraint(equalTo: textLabel.leadingAnchor),
+            codeLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+            codeLabel.bottomAnchor.constraint(equalTo: textLabel.topAnchor, constant: 10),
+
+            codeHitButton.leadingAnchor.constraint(equalTo: codeLabel.leadingAnchor, constant: -4),
+            codeHitButton.trailingAnchor.constraint(equalTo: codeLabel.trailingAnchor, constant: 4),
+            codeHitButton.topAnchor.constraint(equalTo: codeLabel.topAnchor, constant: -2),
+            codeHitButton.bottomAnchor.constraint(equalTo: codeLabel.bottomAnchor, constant: 2)
         ])
     }
 
@@ -32,6 +60,16 @@ private final class CandidateChipView: UIControl {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     var candidateText: String { textLabel.text ?? "" }
+
+    // 显示/隐藏挂在词条上方的编码
+    func setPreeditCode(_ code: String?) {
+        let show = !(code ?? "").isEmpty
+        if codeLabel.text != code {
+            codeLabel.text = code
+        }
+        codeLabel.isHidden = !show
+        codeHitButton.isHidden = !show
+    }
 
     static func preferredWidth(for text: String) -> CGFloat {
         let font = UIFont.systemFont(ofSize: 20, weight: .medium)
@@ -42,12 +80,25 @@ private final class CandidateChipView: UIControl {
     func apply(theme: KeyboardTheme) {
         self.theme = theme
         textLabel.textColor = theme.keyTitle
+        codeLabel.textColor = theme.keyTitle.withAlphaComponent(0.5)
         backgroundColor = isHighlighted ? theme.specialKeyFill.withAlphaComponent(0.35) : .clear
         layer.cornerRadius = 6
     }
 
     override var isHighlighted: Bool {
         didSet { apply(theme: theme) }
+    }
+
+    // 编码画在 chip 上方，扩大点击区域
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if !codeHitButton.isHidden, codeHitButton.frame.contains(point) {
+            return true
+        }
+        return super.point(inside: point, with: event)
+    }
+
+    @objc private func codeHit() {
+        onCodeTap?()
     }
 }
 
@@ -66,7 +117,7 @@ private final class ToolDividerView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-/// 候选栏：候选纵向居中；编码不占布局，仅相对首个候选定位；右侧胶囊工具条
+/// 候选栏：候选纵向居中；编码挂在首个候选上与词条左对齐；右侧胶囊工具条
 final class CandidateBarView: UIView {
     weak var delegate: CandidateBarViewDelegate?
 
@@ -76,8 +127,6 @@ final class CandidateBarView: UIView {
     private let addWordTextLabel = UILabel()
     private let candidatesContainer = UIView()
     private let stack = UIStackView()
-    private let codeOverlayLabel = UILabel()
-    private let codeHitButton = UIButton(type: .custom)
     private let loneCodeLabel = UILabel()
 
     /// 右侧一体胶囊：展开 | 造词 | 中/En
@@ -207,17 +256,6 @@ final class CandidateBarView: UIView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         candidatesContainer.addSubview(stack)
 
-        // 编码不参与 Auto Layout，仅相对首个候选 frame 定位
-        codeOverlayLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        codeOverlayLabel.isHidden = true
-        codeOverlayLabel.clipsToBounds = false
-        codeOverlayLabel.numberOfLines = 1
-        codeOverlayLabel.lineBreakMode = .byTruncatingTail
-        candidatesContainer.addSubview(codeOverlayLabel)
-
-        codeHitButton.addTarget(self, action: #selector(codeTapped), for: .touchUpInside)
-        candidatesContainer.addSubview(codeHitButton)
-
         loneCodeLabel.font = .systemFont(ofSize: 20, weight: .medium)
         loneCodeLabel.textAlignment = .left
         loneCodeLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -297,31 +335,8 @@ final class CandidateBarView: UIView {
         super.layoutSubviews()
         if !lastCandidates.isEmpty, stack.arrangedSubviews.isEmpty, candidatesContainer.bounds.width > 1 {
             rebuildVisibleChipsIfNeeded(force: true)
+            refreshCodeDisplay()
         }
-        layoutCodeOverlay()
-    }
-
-    /// 编码悬浮在首个候选上方，不推动候选布局
-    private func layoutCodeOverlay() {
-        guard !codeOverlayLabel.isHidden,
-              let firstChip = stack.arrangedSubviews.first else {
-            codeHitButton.frame = .zero
-            return
-        }
-
-        let chipInContainer = firstChip.convert(firstChip.bounds, to: candidatesContainer)
-        let font = codeOverlayLabel.font ?? .monospacedSystemFont(ofSize: 11, weight: .regular)
-        let text = codeOverlayLabel.text ?? ""
-        let textSize = (text as NSString).size(withAttributes: [.font: font])
-        let codeH = max(ceil(textSize.height), 13)
-        let codeW = min(ceil(textSize.width), max(candidatesContainer.bounds.width - chipInContainer.minX - 8, 0))
-        // 与首个 chip 文字左缘对齐（chip 内边距 10）
-        let x = chipInContainer.minX + 10
-        let y = chipInContainer.minY - codeH - 1
-        codeOverlayLabel.frame = CGRect(x: x, y: y, width: codeW, height: codeH)
-        codeHitButton.frame = codeOverlayLabel.frame.insetBy(dx: -4, dy: -2)
-        candidatesContainer.bringSubviewToFront(codeOverlayLabel)
-        candidatesContainer.bringSubviewToFront(codeHitButton)
     }
 
     func setEnglishMode(_ english: Bool) {
@@ -350,7 +365,6 @@ final class CandidateBarView: UIView {
         addWordArrowLabel.textColor = theme.keyTitle.withAlphaComponent(0.7)
         addWordTextLabel.textColor = theme.keyTitle
         separator.backgroundColor = theme.separator
-        codeOverlayLabel.textColor = theme.keyTitle.withAlphaComponent(0.5)
         loneCodeLabel.textColor = theme.keyTitle
         update(preedit: lastPreedit, candidates: lastCandidates)
     }
@@ -493,12 +507,14 @@ final class CandidateBarView: UIView {
     }
 
     private func refreshCodeDisplay() {
+        // 先清掉所有 chip 上的编码
+        for case let chip as CandidateChipView in stack.arrangedSubviews {
+            chip.setPreeditCode(nil)
+            chip.onCodeTap = nil
+        }
+
         if lastCandidates.isEmpty {
             stack.isHidden = true
-            codeOverlayLabel.isHidden = true
-            codeHitButton.isHidden = true
-            codeOverlayLabel.frame = .zero
-            codeHitButton.frame = .zero
             if !lastPreedit.isEmpty {
                 if loneCodeLabel.text != lastPreedit {
                     loneCodeLabel.text = lastPreedit
@@ -517,18 +533,13 @@ final class CandidateBarView: UIView {
 
         loneCodeLabel.isHidden = true
         stack.isHidden = false
-        if lastPreedit.isEmpty {
-            codeOverlayLabel.isHidden = true
-            codeHitButton.isHidden = true
-            codeOverlayLabel.frame = .zero
-            codeHitButton.frame = .zero
-        } else {
-            if codeOverlayLabel.text != lastPreedit {
-                codeOverlayLabel.text = lastPreedit
+        // 编码挂在首个候选上，leading 与词条自动对齐
+        if !lastPreedit.isEmpty, let first = stack.arrangedSubviews.first as? CandidateChipView {
+            first.setPreeditCode(lastPreedit)
+            first.onCodeTap = { [weak self] in
+                guard let self else { return }
+                self.delegate?.candidateBarDidTapCode(self)
             }
-            codeOverlayLabel.isHidden = false
-            codeHitButton.isHidden = false
-            setNeedsLayout()
         }
     }
 

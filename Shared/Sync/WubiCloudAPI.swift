@@ -1,6 +1,6 @@
 import Foundation
 
-/// 云端词库 API（对齐码表助手 js/wubiApi.js + request.js）
+/// 云端词库 API（对齐码表助手 portal-go JWT：Bearer + X-Access-Token 续签）
 enum WubiCloudAPI {
     enum APIError: LocalizedError {
         case notLoggedIn
@@ -38,10 +38,11 @@ enum WubiCloudAPI {
         let uid: Int
         let email: String?
         let nickname: String?
-        let password: String
+        /// portal-go 返回 JWT
+        let token: String
     }
 
-    /// POST user/login；成功后写入 WubiCloudConfig.userInfo
+    /// POST user/login；成功后写入 WubiCloudConfig.userInfo（含 data.token）
     static func login(email: String, password: String, baseURL: String = WubiCloudConfig.baseURL) async throws -> WubiCloudUserInfo {
         let url = try makeURL(base: baseURL, path: "user/login")
         var request = URLRequest(url: url)
@@ -54,15 +55,16 @@ enum WubiCloudAPI {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateHTTP(response)
+        applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<LoginData>.self, from: data)
-        guard envelope.success, let login = envelope.data else {
+        guard envelope.success, let login = envelope.data, !login.token.isEmpty else {
             throw APIError.serverMessage(envelope.message ?? "登录失败")
         }
         let info = WubiCloudUserInfo(
             uid: login.uid,
             email: login.email ?? email,
             nickname: login.nickname ?? "",
-            password: login.password
+            token: login.token
         )
         WubiCloudConfig.baseURL = baseURL
         WubiCloudConfig.userInfo = info
@@ -74,7 +76,6 @@ enum WubiCloudAPI {
     struct PullData: Decodable {
         let title: String?
         let content: String?
-        // 其它字段忽略
     }
 
     /// GET wubi/dict/pull?title=…；content 为 base64
@@ -95,9 +96,9 @@ enum WubiCloudAPI {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateHTTP(response)
+        applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<PullData>.self, from: data)
         guard envelope.success else {
-            // 无备份常见于 success=false
             let msg = envelope.message ?? ""
             if msg.contains("不存在") || msg.contains("未") || msg.lowercased().contains("not found") {
                 return nil
@@ -143,6 +144,7 @@ enum WubiCloudAPI {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateHTTP(response)
+        applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<EmptyData>.self, from: data)
         guard envelope.success else {
             throw APIError.serverMessage(envelope.message ?? "上传失败")
@@ -197,6 +199,7 @@ enum WubiCloudAPI {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateHTTP(response)
+        applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<[ExtraWordItem]>.self, from: data)
         guard envelope.success, let list = envelope.data else {
             throw APIError.serverMessage(envelope.message ?? "拉取扩展词库失败")
@@ -213,9 +216,17 @@ enum WubiCloudAPI {
         return url
     }
 
+    /// portal-go：Authorization: Bearer <jwt>
     private static func applyAuth(_ user: WubiCloudUserInfo, to request: inout URLRequest) {
-        request.setValue(user.password, forHTTPHeaderField: "Diary-Token")
-        request.setValue(String(user.uid), forHTTPHeaderField: "Diary-Uid")
+        request.setValue("Bearer \(user.token)", forHTTPHeaderField: "Authorization")
+    }
+
+    /// 响应头 X-Access-Token 续签写回本地
+    private static func applyRenewedToken(from response: URLResponse) {
+        guard let http = response as? HTTPURLResponse else { return }
+        if let renewed = http.value(forHTTPHeaderField: "X-Access-Token"), !renewed.isEmpty {
+            WubiCloudConfig.updateTokenIfNeeded(renewed)
+        }
     }
 
     private static func validateHTTP(_ response: URLResponse) throws {
