@@ -7,7 +7,6 @@ struct KeyboardTheme {
     let specialKeyFill: UIColor
     let keyTitle: UIColor
     let shadow: UIColor
-    let popupFill: UIColor
     let candidateBackground: UIColor
     let separator: UIColor
     let expandPanelFill: UIColor
@@ -20,7 +19,6 @@ struct KeyboardTheme {
             specialKeyFill: .systemGray3,
             keyTitle: .label,
             shadow: UIColor.label.withAlphaComponent(style == .dark ? 0.45 : 0.2),
-            popupFill: .systemBackground,
             candidateBackground: .clear,
             separator: .separator,
             // 展开层需挡住按键

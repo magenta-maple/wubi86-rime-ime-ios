@@ -511,8 +511,9 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             guard let self else { return }
             // 触点已落到键帽：先触感与按下态，再处理键值
             self.delegate?.keyboardViewDidTouchKey(self)
-            if keyView.spec.showsPopup, case .character(let text) = keyView.spec.action {
-                self.popup.show(text: text, above: keyView, in: self)
+            // 字符键：键上方下三角指向被按键，替代字母气泡
+            if keyView.spec.showsPopup, case .character = keyView.spec.action {
+                self.popup.show(above: keyView, in: self)
             }
             switch keyView.spec.action {
             case .character:
