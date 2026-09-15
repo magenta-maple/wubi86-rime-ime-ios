@@ -2,11 +2,14 @@ import UIKit
 
 /// 仿系统键盘：面板不涂自定义色，露出系统键盘材质；键面用系统语义色
 struct KeyboardTheme {
+    /// 品牌默认强调色 #F95353（按键按下三角等）
+    static let accentRed = UIColor(rgbHex: KeyboardPrefs.defaultAccentHex)!
+
     let background: UIColor
     let keyFill: UIColor
     let specialKeyFill: UIColor
     let keyTitle: UIColor
-    let shadow: UIColor
+    let accent: UIColor
     let candidateBackground: UIColor
     let separator: UIColor
     let expandPanelFill: UIColor
@@ -18,7 +21,8 @@ struct KeyboardTheme {
             keyFill: .systemBackground,
             specialKeyFill: .systemGray3,
             keyTitle: .label,
-            shadow: UIColor.label.withAlphaComponent(style == .dark ? 0.45 : 0.2),
+            // 从 App Group 读取可配置强调色
+            accent: KeyboardPrefs.accentColor,
             candidateBackground: .clear,
             separator: .separator,
             // 展开层需挡住按键

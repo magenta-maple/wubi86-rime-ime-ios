@@ -31,8 +31,8 @@ final class PopupPreviewView: UIView {
 
     func apply(theme: KeyboardTheme) {
         self.theme = theme
-        // 用强调色，亮/暗都比键面文字更显眼
-        triangleLayer.fillColor = UIColor.systemBlue.cgColor
+        // 品牌红 #F95353
+        triangleLayer.fillColor = theme.accent.cgColor
     }
 
     // 在键面正上方显示下三角，尖端指向该键

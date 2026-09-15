@@ -456,8 +456,13 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
 
     func keyboardViewDidTapCode(_ view: SystemLikeKeyboardView) {
         feedback.tap()
-        // 点编码：上屏编码本身，不再进造词
-        commitRawPreedit()
+        // 有候选：点首位编码与点首候选一样上屏；无候选：点编码才上屏编码本身
+        if !displayedCandidates.isEmpty {
+            guard engineStarted else { return }
+            selectDisplayedCandidate(at: 0)
+        } else {
+            commitRawPreedit()
+        }
     }
 
     func keyboardViewDidTapAddWord(_ view: SystemLikeKeyboardView) {
@@ -490,6 +495,11 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView) {
         feedback.tap()
         saveAddWordIfPossible()
+    }
+
+    func keyboardViewDidTapLanguage(_ view: SystemLikeKeyboardView) {
+        feedback.tap()
+        handle(key: .toggleLanguage)
     }
 
     private func saveAddWordIfPossible() {

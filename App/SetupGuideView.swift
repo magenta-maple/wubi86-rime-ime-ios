@@ -47,9 +47,14 @@ struct SetupGuideView: View {
     @State private var isResetting = false
     @State private var deployMessage: String?
     @State private var deployFailed = false
+    /// 部署成功后在按钮旁显示绿色对号
+    @State private var showDeploySuccess = false
+    /// 每次成功递增，驱动 SF Symbol bounce
+    @State private var deploySuccessToken = 0
     @State private var showResetConfirm = false
     @State private var hapticEnabled = KeyboardPrefs.hapticEnabled
     @State private var hapticLevel = KeyboardPrefs.hapticIntensityLevel
+    @State private var accentHex = KeyboardPrefs.accentColorHex
     @State private var showKeyboardSettingsHelp = false
 
     private var appVersion: String {
@@ -145,10 +150,18 @@ struct SetupGuideView: View {
                     .onChange(of: hapticLevel) { value in
                         KeyboardPrefs.hapticIntensityLevel = value
                     }
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("按键箭头颜色")
+                        AccentPresetRow(hex: $accentHex)
+                    }
+                    .onChange(of: accentHex) { value in
+                        // 写入 App Group，键盘扩展下次出现时生效
+                        KeyboardPrefs.accentColorHex = value
+                    }
                 } header: {
                     Text("键盘反馈")
                 } footer: {
-                    Text("需开启「允许完全访问」后，键盘扩展才能读取此设置。")
+                    Text("需开启「允许完全访问」后，键盘扩展才能读取此设置。点色块选用预置，点末尾色盘自定义。")
                 }
 
                 Section("词库") {
@@ -165,13 +178,17 @@ struct SetupGuideView: View {
                     Button {
                         runDeploy()
                     } label: {
-                        if isDeploying {
-                            HStack {
+                        HStack(spacing: 8) {
+                            if isDeploying {
                                 ProgressView()
                                 Text("正在部署…")
+                            } else {
+                                Label("部署当前配置", systemImage: "hammer.fill")
                             }
-                        } else {
-                            Label("部署当前配置", systemImage: "hammer.fill")
+                            // 成功后按钮旁绿色对号（SF 动画）
+                            if showDeploySuccess {
+                                deploySuccessCheckmark
+                            }
                         }
                     }
                     .disabled(isDeploying || isResetting)
@@ -255,6 +272,21 @@ struct SetupGuideView: View {
         }
     }
 
+    /// 部署成功对号：iOS 17+ 用 SF bounce，低版本缩放淡入
+    @ViewBuilder
+    private var deploySuccessCheckmark: some View {
+        let mark = Image(systemName: "checkmark.circle.fill")
+            .foregroundStyle(.green)
+            .font(.body.weight(.semibold))
+            .accessibilityLabel("部署成功")
+        if #available(iOS 17.0, *) {
+            mark.symbolEffect(.bounce, value: deploySuccessToken)
+        } else {
+            mark
+                .transition(.scale.combined(with: .opacity))
+        }
+    }
+
     private func runFactoryReset() {
         showResetConfirm = true
     }
@@ -263,6 +295,7 @@ struct SetupGuideView: View {
         isResetting = true
         deployMessage = nil
         deployFailed = false
+        showDeploySuccess = false
         DispatchQueue.global(qos: .userInitiated).async {
             let result = RimeConfigDeploy.resetToFactory()
             DispatchQueue.main.async {
@@ -283,6 +316,7 @@ struct SetupGuideView: View {
         isDeploying = true
         deployMessage = nil
         deployFailed = false
+        showDeploySuccess = false
         DispatchQueue.global(qos: .userInitiated).async {
             let result = RimeConfigDeploy.deployNow()
             DispatchQueue.main.async {
@@ -291,11 +325,21 @@ struct SetupGuideView: View {
                 case .success:
                     deployFailed = false
                     deployMessage = "部署成功，打开键盘后生效"
+                    markDeploySucceeded()
                 case .failure(let msg):
                     deployFailed = true
                     deployMessage = msg
+                    showDeploySuccess = false
                 }
             }
+        }
+    }
+
+    /// 显示绿色对号并触发 SF / 过渡动画
+    private func markDeploySucceeded() {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.6)) {
+            showDeploySuccess = true
+            deploySuccessToken += 1
         }
     }
 
@@ -327,6 +371,81 @@ struct SetupGuideView: View {
     }
 }
 
+/// 预置色块 + 自定义取色
+private struct AccentPresetRow: View {
+    @Binding var hex: String
+
+    private let swatch: CGFloat = 28
+    private var isCustom: Bool {
+        !KeyboardPrefs.accentPresets.contains(hex.uppercased())
+    }
+
+    var body: some View {
+        // 自适应换行，避免窄屏挤掉自定义取色
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: swatch, maximum: swatch), spacing: 10)], alignment: .leading, spacing: 10) {
+            ForEach(KeyboardPrefs.accentPresets, id: \.self) { preset in
+                Button {
+                    hex = preset
+                } label: {
+                    Circle()
+                        .fill(Color(uiColor: UIColor(rgbHex: preset) ?? .gray))
+                        .frame(width: swatch, height: swatch)
+                        .overlay(
+                            Circle()
+                                .strokeBorder(Color.primary.opacity(hex == preset ? 0.9 : 0.18), lineWidth: hex == preset ? 2.5 : 1)
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("预置色 #\(preset)")
+            }
+            // 自定义：系统取色井
+            AccentColorWell(hex: $hex)
+                .frame(width: swatch, height: swatch)
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.primary.opacity(isCustom ? 0.9 : 0), lineWidth: 2.5)
+                        .allowsHitTesting(false)
+                )
+                .accessibilityLabel("自定义颜色")
+        }
+    }
+}
+
+/// iOS 16 兼容的颜色井，写入 6 位 RGB hex
+private struct AccentColorWell: UIViewRepresentable {
+    @Binding var hex: String
+
+    func makeUIView(context: Context) -> UIColorWell {
+        let well = UIColorWell()
+        well.supportsAlpha = false
+        well.selectedColor = UIColor(rgbHex: hex) ?? KeyboardPrefs.accentColor
+        well.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
+        return well
+    }
+
+    func updateUIView(_ uiView: UIColorWell, context: Context) {
+        let next = UIColor(rgbHex: hex) ?? KeyboardPrefs.accentColor
+        if uiView.selectedColor?.rgbHexString != hex {
+            uiView.selectedColor = next
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(hex: $hex)
+    }
+
+    final class Coordinator: NSObject {
+        var hex: Binding<String>
+        init(hex: Binding<String>) { self.hex = hex }
+
+        @objc func changed(_ sender: UIColorWell) {
+            guard let value = sender.selectedColor?.rgbHexString else { return }
+            hex.wrappedValue = value
+        }
+    }
+}
+
 #Preview {
     SetupGuideView()
 }
+

@@ -7,6 +7,7 @@ protocol CandidateBarViewDelegate: AnyObject {
     func candidateBarDidTapAddWord(_ bar: CandidateBarView)
     func candidateBarDidCancelAddWord(_ bar: CandidateBarView)
     func candidateBarDidSaveAddWord(_ bar: CandidateBarView)
+    func candidateBarDidTapLanguage(_ bar: CandidateBarView)
 }
 
 /// 候选词 chip（无序号，大字）；首个 chip 可挂编码，左缘与词条对齐
@@ -44,9 +45,8 @@ private final class CandidateChipView: UIControl {
             textLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
             heightAnchor.constraint(equalToConstant: 28),
 
-            // 左缘与词条对齐；底边下压贴紧词条顶
+            // 左缘与词条对齐；底边下压贴紧词条顶；宽度随文字（可越过 chip，由候选区裁切）
             codeLabel.leadingAnchor.constraint(equalTo: textLabel.leadingAnchor),
-            codeLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
             codeLabel.bottomAnchor.constraint(equalTo: textLabel.topAnchor, constant: 10),
 
             codeHitButton.leadingAnchor.constraint(equalTo: codeLabel.leadingAnchor, constant: -4),
@@ -89,7 +89,7 @@ private final class CandidateChipView: UIControl {
         didSet { apply(theme: theme) }
     }
 
-    // 编码画在 chip 上方，扩大点击区域
+    // 编码过长时裁切，不向右顶开工具栏
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if !codeHitButton.isHidden, codeHitButton.frame.contains(point) {
             return true
@@ -134,7 +134,7 @@ final class CandidateBarView: UIView {
     private let toolStack = UIStackView()
     private let expandButton = UIButton(type: .system)
     private let addButton = UIButton(type: .system)
-    private let languageBadge = UILabel()
+    private let languageButton = UIButton(type: .system)
     private let cancelAddButton = UIButton(type: .system)
     private let saveAddButton = UIButton(type: .system)
     private let dividerExpandAdd = ToolDividerView()
@@ -164,6 +164,9 @@ final class CandidateBarView: UIView {
         setupConstraints()
         refreshLanguageBadge()
         applyToolCapsuleChrome()
+        // 始终叠在候选/编码之上，避免长编码盖住按钮
+        bringSubviewToFront(toolCapsule)
+        bringSubviewToFront(separator)
     }
 
     @available(*, unavailable)
@@ -199,6 +202,9 @@ final class CandidateBarView: UIView {
         toolCapsule.layer.cornerRadius = 15
         toolCapsule.layer.cornerCurve = .continuous
         toolCapsule.clipsToBounds = true
+        // 工具栏宽度不可被左侧编码/候选挤扁
+        toolCapsule.setContentCompressionResistancePriority(.required, for: .horizontal)
+        toolCapsule.setContentHuggingPriority(.required, for: .horizontal)
         addSubview(toolCapsule)
 
         toolStack.axis = .horizontal
@@ -215,10 +221,11 @@ final class CandidateBarView: UIView {
         addButton.setTitle("造词", for: .normal)
         addButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
 
-        languageBadge.font = .systemFont(ofSize: 12, weight: .bold)
-        languageBadge.textAlignment = .center
-        languageBadge.translatesAutoresizingMaskIntoConstraints = false
-        languageBadge.isUserInteractionEnabled = false
+        // 中/En：点击切换输入语言
+        configureToolButton(languageButton)
+        languageButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
+        languageButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
+        languageButton.accessibilityLabel = "切换中英文"
 
         configureToolButton(cancelAddButton)
         cancelAddButton.setTitle("取消", for: .normal)
@@ -230,7 +237,7 @@ final class CandidateBarView: UIView {
         saveAddButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
         saveAddButton.isHidden = true
 
-        for b in [expandButton, addButton, cancelAddButton, saveAddButton] {
+        for b in [expandButton, addButton, languageButton, cancelAddButton, saveAddButton] {
             b.addTarget(self, action: #selector(buttonTapped(_:)), for: .touchUpInside)
         }
 
@@ -239,31 +246,38 @@ final class CandidateBarView: UIView {
         toolStack.addArrangedSubview(dividerExpandAdd)
         toolStack.addArrangedSubview(addButton)
         toolStack.addArrangedSubview(dividerAddLang)
-        toolStack.addArrangedSubview(languageBadge)
+        toolStack.addArrangedSubview(languageButton)
         // 造词工具（默认隐藏）
         toolStack.addArrangedSubview(cancelAddButton)
         toolStack.addArrangedSubview(dividerCancelSave)
         toolStack.addArrangedSubview(saveAddButton)
         dividerCancelSave.isHidden = true
 
-        candidatesContainer.clipsToBounds = false
+        candidatesContainer.clipsToBounds = true
         candidatesContainer.translatesAutoresizingMaskIntoConstraints = false
+        // 空间不足时压缩候选区，保住右侧工具栏
+        candidatesContainer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        candidatesContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         addSubview(candidatesContainer)
 
         stack.axis = .horizontal
-        stack.spacing = 10
+        stack.spacing = 4
         stack.alignment = .center
         stack.translatesAutoresizingMaskIntoConstraints = false
         candidatesContainer.addSubview(stack)
 
         loneCodeLabel.font = .systemFont(ofSize: 20, weight: .medium)
         loneCodeLabel.textAlignment = .left
+        loneCodeLabel.lineBreakMode = .byClipping
         loneCodeLabel.translatesAutoresizingMaskIntoConstraints = false
         loneCodeLabel.isHidden = true
         loneCodeLabel.isUserInteractionEnabled = true
+        loneCodeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         loneCodeLabel.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(codeTapped)))
         candidatesContainer.addSubview(loneCodeLabel)
+        // 宽度随文字，但可被候选区宽度压破，避免挤工具栏
         loneCodeWidth = loneCodeLabel.widthAnchor.constraint(equalToConstant: 40)
+        loneCodeWidth.priority = .defaultHigh
 
         separator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(separator)
@@ -300,8 +314,8 @@ final class CandidateBarView: UIView {
             addButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             cancelAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             saveAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
-            languageBadge.widthAnchor.constraint(equalToConstant: 30),
-            languageBadge.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
+            languageButton.widthAnchor.constraint(equalToConstant: 30),
+            languageButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
 
             addWordStatusStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             addWordStatusStack.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -333,8 +347,13 @@ final class CandidateBarView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if !lastCandidates.isEmpty, stack.arrangedSubviews.isEmpty, candidatesContainer.bounds.width > 1 {
+        let available = candidatesContainer.bounds.width
+        guard available > 1 else { return }
+        if !lastCandidates.isEmpty, stack.arrangedSubviews.isEmpty {
             rebuildVisibleChipsIfNeeded(force: true)
+            refreshCodeDisplay()
+        } else if lastCandidates.isEmpty, !lastPreedit.isEmpty, !loneCodeLabel.isHidden {
+            // 布局完成后按候选区实宽裁切编码，防止顶开工具栏
             refreshCodeDisplay()
         }
     }
@@ -345,16 +364,15 @@ final class CandidateBarView: UIView {
     }
 
     private func refreshLanguageBadge() {
-        languageBadge.text = isEnglishMode ? "En" : "中"
+        languageButton.setTitle(isEnglishMode ? "En" : "中", for: .normal)
     }
 
     private func applyToolCapsuleChrome() {
         toolCapsule.backgroundColor = theme.specialKeyFill.withAlphaComponent(0.55)
         let hairline = theme.keyTitle.withAlphaComponent(0.18)
         [dividerExpandAdd, dividerAddLang, dividerCancelSave].forEach { $0.backgroundColor = hairline }
-        languageBadge.textColor = theme.keyTitle
         let tint = theme.keyTitle
-        [expandButton, addButton, cancelAddButton, saveAddButton].forEach { $0.tintColor = tint }
+        [expandButton, addButton, languageButton, cancelAddButton, saveAddButton].forEach { $0.tintColor = tint }
     }
 
     func apply(theme: KeyboardTheme) {
@@ -372,6 +390,8 @@ final class CandidateBarView: UIView {
     func setExpanded(_ expanded: Bool) {
         isExpanded = expanded
         updateExpandIcon()
+        // 收起后按是否仍有溢出候选刷新可用性
+        updateExpandAvailability(overflow: visibleCount > 0 && visibleCount < lastCandidates.count)
     }
 
     private func updateExpandIcon() {
@@ -433,7 +453,7 @@ final class CandidateBarView: UIView {
         dividerExpandAdd.isHidden = !showNormal
         addButton.isHidden = !showNormal
         dividerAddLang.isHidden = !showNormal
-        languageBadge.isHidden = !showNormal
+        languageButton.isHidden = !showNormal
 
         cancelAddButton.isHidden = showNormal
         dividerCancelSave.isHidden = showNormal
@@ -467,6 +487,44 @@ final class CandidateBarView: UIView {
         return String(chars.prefix(2)) + "..." + String(chars.suffix(2))
     }
 
+    /// 编码过长时中间折成 ...，按字号与最大宽度尽量多留首尾
+    private static func middleTruncated(_ text: String, font: UIFont, maxWidth: CGFloat) -> String {
+        guard !text.isEmpty, maxWidth > 1 else { return text }
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        let fullWidth = ceil((text as NSString).size(withAttributes: attrs).width)
+        if fullWidth <= maxWidth { return text }
+
+        let ellipsis = "..."
+        let ellipsisWidth = ceil((ellipsis as NSString).size(withAttributes: attrs).width)
+        guard maxWidth > ellipsisWidth + 2 else { return ellipsis }
+
+        let chars = Array(text)
+        guard chars.count > 2 else { return ellipsis }
+
+        // 二分：尽量多保留首尾字符
+        var best = ellipsis
+        var low = 2
+        var high = chars.count
+        while low <= high {
+            let keep = (low + high) / 2
+            let head = keep / 2
+            let tail = keep - head
+            guard head >= 1, tail >= 1, head + tail < chars.count else {
+                high = keep - 1
+                continue
+            }
+            let candidate = String(chars.prefix(head)) + ellipsis + String(chars.suffix(tail))
+            let width = ceil((candidate as NSString).size(withAttributes: attrs).width)
+            if width <= maxWidth {
+                best = candidate
+                low = keep + 1
+            } else {
+                high = keep - 1
+            }
+        }
+        return best
+    }
+
     private func updateSaveEnabled() {
         let ok = !addWordCode.isEmpty && !addWordText.isEmpty
         saveAddButton.isEnabled = ok
@@ -495,9 +553,10 @@ final class CandidateBarView: UIView {
             }
 
             if !isAddWordMode {
-                let hasMenu = !candidates.isEmpty || !preedit.isEmpty
-                expandButton.alpha = hasMenu ? 1 : 0.35
-                expandButton.isEnabled = hasMenu
+                // 展开按钮仅在有溢出候选时激活（见 updateExpandAvailability）
+                if candidates.isEmpty {
+                    updateExpandAvailability(overflow: false)
+                }
                 addButton.alpha = !preedit.isEmpty ? 1 : 0.45
             }
 
@@ -516,14 +575,20 @@ final class CandidateBarView: UIView {
         if lastCandidates.isEmpty {
             stack.isHidden = true
             if !lastPreedit.isEmpty {
-                if loneCodeLabel.text != lastPreedit {
-                    loneCodeLabel.text = lastPreedit
-                }
                 loneCodeLabel.isHidden = false
                 let font = UIFont.systemFont(ofSize: 20, weight: .medium)
-                let w = ceil((lastPreedit as NSString).size(withAttributes: [.font: font]).width) + 20
-                if abs(loneCodeWidth.constant - w) > 0.5 {
-                    loneCodeWidth.constant = w
+                let maxW = max(24, candidatesContainer.bounds.width - 8)
+                let textMax = max(1, maxW - 20)
+                let display = candidatesContainer.bounds.width > 1
+                    ? Self.middleTruncated(lastPreedit, font: font, maxWidth: textMax)
+                    : lastPreedit
+                if loneCodeLabel.text != display {
+                    loneCodeLabel.text = display
+                }
+                let w = ceil((display as NSString).size(withAttributes: [.font: font]).width) + 20
+                let capped = candidatesContainer.bounds.width > 1 ? min(w, maxW) : w
+                if abs(loneCodeWidth.constant - capped) > 0.5 {
+                    loneCodeWidth.constant = capped
                 }
             } else {
                 loneCodeLabel.isHidden = true
@@ -533,9 +598,14 @@ final class CandidateBarView: UIView {
 
         loneCodeLabel.isHidden = true
         stack.isHidden = false
-        // 编码挂在首个候选上，leading 与词条自动对齐
+        // 编码挂在首个候选上；过长则中间折叠，横向可伸到候选区右缘
         if !lastPreedit.isEmpty, let first = stack.arrangedSubviews.first as? CandidateChipView {
-            first.setPreeditCode(lastPreedit)
+            let font = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
+            let maxW = max(24, candidatesContainer.bounds.width - 14)
+            let display = candidatesContainer.bounds.width > 1
+                ? Self.middleTruncated(lastPreedit, font: font, maxWidth: maxW)
+                : lastPreedit
+            first.setPreeditCode(display)
             first.onCodeTap = { [weak self] in
                 guard let self else { return }
                 self.delegate?.candidateBarDidTapCode(self)
@@ -555,6 +625,7 @@ final class CandidateBarView: UIView {
                 }
             }
             visibleCount = 0
+            updateExpandAvailability(overflow: false)
             return
         }
 
@@ -581,17 +652,18 @@ final class CandidateBarView: UIView {
         updateExpandAvailability(overflow: visible.count < lastCandidates.count)
     }
 
+    // 仅当栏内放不下全部候选（或已展开可收起）时激活展开按钮
     private func updateExpandAvailability(overflow: Bool) {
         guard !isAddWordMode else { return }
-        let hasMenu = !lastCandidates.isEmpty || !lastPreedit.isEmpty || overflow
-        expandButton.isEnabled = hasMenu
-        expandButton.alpha = hasMenu ? 1 : 0.35
+        let enabled = isExpanded || overflow
+        expandButton.isEnabled = enabled
+        expandButton.alpha = enabled ? 1 : 0.35
     }
 
     private static func fittingCandidates(_ candidates: [String], inWidth width: CGFloat) -> [String] {
         var used: CGFloat = 0
         var result: [String] = []
-        let spacing: CGFloat = 10
+        let spacing: CGFloat = 4
         for text in candidates {
             let chipWidth = CandidateChipView.preferredWidth(for: text)
             let extra = result.isEmpty ? chipWidth : spacing + chipWidth
@@ -616,6 +688,8 @@ final class CandidateBarView: UIView {
             delegate?.candidateBarDidTapExpand(self)
         } else if sender === addButton {
             delegate?.candidateBarDidTapAddWord(self)
+        } else if sender === languageButton {
+            delegate?.candidateBarDidTapLanguage(self)
         } else if sender === cancelAddButton {
             delegate?.candidateBarDidCancelAddWord(self)
         } else if sender === saveAddButton {

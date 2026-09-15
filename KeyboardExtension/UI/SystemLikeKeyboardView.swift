@@ -18,6 +18,8 @@ protocol SystemLikeKeyboardCandidateDelegate: AnyObject {
     func keyboardViewDidTapAddWord(_ view: SystemLikeKeyboardView)
     func keyboardViewDidCancelAddWord(_ view: SystemLikeKeyboardView)
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView)
+    // 工具栏中/En：与底栏语言键同逻辑，但需单独触感（不经键帽 touchDown）
+    func keyboardViewDidTapLanguage(_ view: SystemLikeKeyboardView)
 }
 
 /// 仿系统三页键盘（字母 / 数字 / 符号）
@@ -712,6 +714,12 @@ extension SystemLikeKeyboardView: CandidateBarViewDelegate {
     func candidateBarDidSaveAddWord(_ bar: CandidateBarView) {
         hideExpandPanel()
         candidateDelegate?.keyboardViewDidSaveAddWord(self)
+    }
+
+    // 工具栏中/En：走候选栏委托以补触感，再与底栏共用切换逻辑
+    func candidateBarDidTapLanguage(_ bar: CandidateBarView) {
+        hideExpandPanel()
+        candidateDelegate?.keyboardViewDidTapLanguage(self)
     }
 }
 

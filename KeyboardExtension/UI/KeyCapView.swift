@@ -78,9 +78,6 @@ final class KeyCapView: UIControl {
 
         faceView.isUserInteractionEnabled = false
         faceView.layer.cornerRadius = 5.5
-        faceView.layer.shadowOffset = CGSize(width: 0, height: 1)
-        faceView.layer.shadowRadius = 0
-        faceView.layer.shadowOpacity = 1
         faceView.translatesAutoresizingMaskIntoConstraints = false
         addSubview(faceView)
 
@@ -167,7 +164,6 @@ final class KeyCapView: UIControl {
         titleLabel.textColor = theme.keyTitle
         secondaryLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
         iconView.tintColor = spec.imageTint ?? theme.keyTitle
-        faceView.layer.shadowColor = theme.shadow.cgColor
     }
 
     override var isHighlighted: Bool {
