@@ -28,7 +28,6 @@ struct CloudSyncSettingsView: View {
 
             if let user = userInfo, user.isLoggedIn {
                 Section("当前账号") {
-                    LabeledContent("uid", value: "\(user.uid)")
                     LabeledContent("昵称", value: user.nickname.isEmpty ? "—" : user.nickname)
                     LabeledContent("邮箱", value: user.email)
                     VStack(alignment: .leading, spacing: 4) {

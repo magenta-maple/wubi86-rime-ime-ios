@@ -12,7 +12,7 @@ struct CloudDictSyncView: View {
     private var userLabel: String {
         guard let u = WubiCloudConfig.userInfo else { return "未登录" }
         if !u.nickname.isEmpty { return u.nickname }
-        return u.email.isEmpty ? "uid \(u.uid)" : u.email
+        return u.email.isEmpty ? "已登录" : u.email
     }
 
     var body: some View {
