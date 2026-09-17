@@ -200,7 +200,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     }
 
     func showExpandPanel(candidates: [String]) {
-        // 先刷新栏内可见数，再跳过已显示项
+        // 先切到「首行固定」再取可见数，面板跳过首行已显示项
+        candidateBar.setExpanded(true)
         layoutIfNeeded()
         let skip = candidateBar.visibleCount
         guard candidates.count > skip else {
@@ -210,7 +211,6 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         expandPanel.apply(theme: theme)
         expandPanel.reload(candidates: candidates, skipCount: skip)
         expandPanel.isHidden = false
-        candidateBar.setExpanded(true)
         bringSubviewToFront(expandPanel)
         bringSubviewToFront(candidateBar)
     }

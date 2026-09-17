@@ -10,47 +10,76 @@ protocol CandidateBarViewDelegate: AnyObject {
     func candidateBarDidTapLanguage(_ bar: CandidateBarView)
 }
 
-/// 候选词 chip（无序号，大字）；首个 chip 可挂编码，左缘与词条对齐
-private final class CandidateChipView: UIControl {
+/// 首行候选格：外层满高热区；词条统一纵向居中；编码在文字对齐基础上左贴紧定位
+private final class CandidateBarCell: UICollectionViewCell {
+    static let reuseId = "CandidateBarCell"
+    static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
+    static let codeFont = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
+    static let horizontalPadding: CGFloat = 10
+    /// 调试：画出整格热区（装真机看完后关掉）
+    static var showHitAreaDebug = false
+
     private let textLabel = UILabel()
     private let codeLabel = UILabel()
     private let codeHitButton = UIButton(type: .custom)
+    private let hitAreaDebugView = UIView()
     private var theme = KeyboardTheme.current(style: .light)
+    private var debugIndex = 0
     var onCodeTap: (() -> Void)?
 
-    init(text: String) {
-        super.init(frame: .zero)
-        clipsToBounds = false
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        contentView.clipsToBounds = true
 
-        textLabel.text = text
-        textLabel.font = .systemFont(ofSize: 20, weight: .medium)
+        // 外层整格 = 点击热区（铺满候选栏高度）
+        hitAreaDebugView.isUserInteractionEnabled = false
+        hitAreaDebugView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(hitAreaDebugView)
+
+        // 词条： intrinsic 最小包裹；所有格共用同一纵向中线
+        textLabel.font = Self.candidateFont
+        textLabel.textAlignment = .left
+        textLabel.setContentHuggingPriority(.required, for: .horizontal)
+        textLabel.setContentHuggingPriority(.required, for: .vertical)
+        textLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         textLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(textLabel)
+        contentView.addSubview(textLabel)
 
-        // 编码贴在词条上方，leading 与词条约束对齐，不占 chip 高度
-        codeLabel.font = .monospacedSystemFont(ofSize: 8, weight: .regular)
+        // 编码：同样最小包裹，相对词条左对齐、贴在文字上方
+        codeLabel.font = Self.codeFont
         codeLabel.textAlignment = .left
         codeLabel.isHidden = true
+        codeLabel.lineBreakMode = .byClipping
+        codeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        codeLabel.setContentHuggingPriority(.required, for: .vertical)
+        codeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         codeLabel.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(codeLabel)
+        contentView.addSubview(codeLabel)
 
         codeHitButton.isHidden = true
         codeHitButton.translatesAutoresizingMaskIntoConstraints = false
         codeHitButton.addTarget(self, action: #selector(codeHit), for: .touchUpInside)
-        addSubview(codeHitButton)
+        contentView.addSubview(codeHitButton)
 
         NSLayoutConstraint.activate([
-            textLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            textLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            textLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            heightAnchor.constraint(equalToConstant: 28),
+            hitAreaDebugView.topAnchor.constraint(equalTo: contentView.topAnchor),
+            hitAreaDebugView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            hitAreaDebugView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            hitAreaDebugView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
-            // 左缘与词条对齐；底边下压贴紧词条顶；宽度随文字（可越过 chip，由候选区裁切）
+            // 词条纵向居中（首行所有候选共用此中线，保证文字齐平）；宽度随字 intrinsic
+            textLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            textLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Self.horizontalPadding),
+            textLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -Self.horizontalPadding),
+
+            // 编码在文字对齐基础上再定位：左缘对齐词条，底边贴词条顶
             codeLabel.leadingAnchor.constraint(equalTo: textLabel.leadingAnchor),
-            codeLabel.bottomAnchor.constraint(equalTo: textLabel.topAnchor, constant: 10),
+            codeLabel.trailingAnchor.constraint(lessThanOrEqualTo: textLabel.trailingAnchor),
+            codeLabel.bottomAnchor.constraint(equalTo: textLabel.topAnchor, constant: -1),
 
-            codeHitButton.leadingAnchor.constraint(equalTo: codeLabel.leadingAnchor, constant: -4),
-            codeHitButton.trailingAnchor.constraint(equalTo: codeLabel.trailingAnchor, constant: 4),
+            codeHitButton.leadingAnchor.constraint(equalTo: codeLabel.leadingAnchor, constant: -2),
+            codeHitButton.trailingAnchor.constraint(equalTo: codeLabel.trailingAnchor, constant: 2),
             codeHitButton.topAnchor.constraint(equalTo: codeLabel.topAnchor, constant: -2),
             codeHitButton.bottomAnchor.constraint(equalTo: codeLabel.bottomAnchor, constant: 2)
         ])
@@ -59,42 +88,77 @@ private final class CandidateChipView: UIControl {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    var candidateText: String { textLabel.text ?? "" }
-
-    // 显示/隐藏挂在词条上方的编码
-    func setPreeditCode(_ code: String?) {
-        let show = !(code ?? "").isEmpty
-        if codeLabel.text != code {
-            codeLabel.text = code
-        }
-        codeLabel.isHidden = !show
-        codeHitButton.isHidden = !show
-    }
-
     static func preferredWidth(for text: String) -> CGFloat {
-        let font = UIFont.systemFont(ofSize: 20, weight: .medium)
-        let textWidth = (text as NSString).size(withAttributes: [.font: font]).width
-        return ceil(textWidth) + 20
+        let textWidth = (text as NSString).size(withAttributes: [.font: candidateFont]).width
+        return ceil(textWidth) + horizontalPadding * 2
     }
 
-    func apply(theme: KeyboardTheme) {
+    /// 编码最大宽度：不超过词条文字宽度，避免画出首个候选格
+    static func preferredCodeMaxWidth(forCandidate text: String) -> CGFloat {
+        max(12, ceil((text as NSString).size(withAttributes: [.font: candidateFont]).width))
+    }
+
+    func configure(text: String, preeditCode: String?, theme: KeyboardTheme, index: Int, onCodeTap: (() -> Void)?) {
         self.theme = theme
+        self.debugIndex = index
+        self.onCodeTap = onCodeTap
+        textLabel.text = text
         textLabel.textColor = theme.keyTitle
         codeLabel.textColor = theme.keyTitle.withAlphaComponent(0.5)
-        backgroundColor = isHighlighted ? theme.specialKeyFill.withAlphaComponent(0.35) : .clear
-        layer.cornerRadius = 6
+
+        let show = !(preeditCode ?? "").isEmpty
+        codeLabel.text = preeditCode
+        codeLabel.isHidden = !show
+        codeHitButton.isHidden = !show
+        applyHighlight(false)
+        refreshHitAreaDebug()
+    }
+
+    private func refreshHitAreaDebug() {
+        guard Self.showHitAreaDebug else {
+            hitAreaDebugView.isHidden = true
+            return
+        }
+        hitAreaDebugView.isHidden = false
+        // 奇偶交替：橙 / 青，描边便于看清格边界
+        let fill = debugIndex % 2 == 0
+            ? UIColor.systemOrange.withAlphaComponent(0.28)
+            : UIColor.systemTeal.withAlphaComponent(0.28)
+        hitAreaDebugView.backgroundColor = fill
+        hitAreaDebugView.layer.borderColor = UIColor.systemRed.withAlphaComponent(0.85).cgColor
+        hitAreaDebugView.layer.borderWidth = 1
+        hitAreaDebugView.layer.cornerRadius = 4
+    }
+
+    private func applyHighlight(_ on: Bool) {
+        if Self.showHitAreaDebug {
+            // 调试态保留热区底色，高亮时加深描边
+            hitAreaDebugView.layer.borderWidth = on ? 2.5 : 1
+            hitAreaDebugView.layer.borderColor = (on ? UIColor.systemRed : UIColor.systemRed.withAlphaComponent(0.85)).cgColor
+            contentView.backgroundColor = .clear
+        } else {
+            contentView.backgroundColor = on
+                ? theme.specialKeyFill.withAlphaComponent(0.35)
+                : .clear
+        }
+        contentView.layer.cornerRadius = 6
     }
 
     override var isHighlighted: Bool {
-        didSet { apply(theme: theme) }
+        didSet { applyHighlight(isHighlighted || isSelected) }
     }
 
-    // 编码过长时裁切，不向右顶开工具栏
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if !codeHitButton.isHidden, codeHitButton.frame.contains(point) {
-            return true
-        }
-        return super.point(inside: point, with: event)
+    override var isSelected: Bool {
+        didSet { applyHighlight(isHighlighted || isSelected) }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        onCodeTap = nil
+        codeLabel.text = nil
+        codeLabel.isHidden = true
+        codeHitButton.isHidden = true
+        applyHighlight(false)
     }
 
     @objc private func codeHit() {
@@ -117,8 +181,11 @@ private final class ToolDividerView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
-/// 候选栏：候选纵向居中；编码挂在首个候选上与词条左对齐；右侧胶囊工具条
+/// 候选栏：收起时左侧可横滑满高候选；展开时首行固定一屏 + 下方面板；编码紧贴首词
 final class CandidateBarView: UIView {
+    /// 与 CandidateBarCell.showHitAreaDebug 同步，画出候选区外框
+    static var showHitAreaDebug = false
+
     weak var delegate: CandidateBarViewDelegate?
 
     private let addWordStatusStack = UIStackView()
@@ -126,7 +193,7 @@ final class CandidateBarView: UIView {
     private let addWordArrowLabel = UILabel()
     private let addWordTextLabel = UILabel()
     private let candidatesContainer = UIView()
-    private let stack = UIStackView()
+    private let collectionView: UICollectionView
     private let loneCodeLabel = UILabel()
 
     /// 右侧一体胶囊：展开 | 造词 | 中/En
@@ -145,6 +212,7 @@ final class CandidateBarView: UIView {
     private var theme = KeyboardTheme.current(style: .light)
     private var lastCandidates: [String] = []
     private var lastPreedit = ""
+    private var displayedPreeditCode: String?
     private var isExpanded = false
     private var isEnglishMode = false
     private(set) var visibleCount = 0
@@ -158,19 +226,39 @@ final class CandidateBarView: UIView {
     private var loneCodeWidth: NSLayoutConstraint!
 
     override init(frame: CGRect) {
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.minimumLineSpacing = 4
+        layout.minimumInteritemSpacing = 0
+        layout.sectionInset = .zero
+        collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
         super.init(frame: frame)
         clipsToBounds = false
         setupViews()
         setupConstraints()
         refreshLanguageBadge()
         applyToolCapsuleChrome()
-        // 始终叠在候选/编码之上，避免长编码盖住按钮
+        CandidateBarCell.showHitAreaDebug = Self.showHitAreaDebug
+        refreshContainerHitAreaDebug()
         bringSubviewToFront(toolCapsule)
         bringSubviewToFront(separator)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // 候选区 / 工具栏外框，方便对照热区是否铺满键上区域
+    private func refreshContainerHitAreaDebug() {
+        if Self.showHitAreaDebug {
+            candidatesContainer.layer.borderWidth = 1.5
+            candidatesContainer.layer.borderColor = UIColor.systemPurple.withAlphaComponent(0.9).cgColor
+            toolCapsule.layer.borderWidth = 1.5
+            toolCapsule.layer.borderColor = UIColor.systemBlue.withAlphaComponent(0.9).cgColor
+        } else {
+            candidatesContainer.layer.borderWidth = 0
+            toolCapsule.layer.borderWidth = 0
+        }
+    }
 
     private func setupViews() {
         // 造词状态：编码最多 4 位且与候选同字号；词条过长保留首尾两字
@@ -260,11 +348,19 @@ final class CandidateBarView: UIView {
         candidatesContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         addSubview(candidatesContainer)
 
-        stack.axis = .horizontal
-        stack.spacing = 4
-        stack.alignment = .center
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        candidatesContainer.addSubview(stack)
+        // 横向列表：cell 高度 = 候选区全高，整格可点
+        collectionView.backgroundColor = .clear
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.showsVerticalScrollIndicator = false
+        collectionView.alwaysBounceHorizontal = true
+        collectionView.delaysContentTouches = false
+        collectionView.isDirectionalLockEnabled = true
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        collectionView.register(CandidateBarCell.self, forCellWithReuseIdentifier: CandidateBarCell.reuseId)
+        collectionView.translatesAutoresizingMaskIntoConstraints = false
+        candidatesContainer.addSubview(collectionView)
 
         loneCodeLabel.font = .systemFont(ofSize: 20, weight: .medium)
         loneCodeLabel.textAlignment = .left
@@ -323,14 +419,14 @@ final class CandidateBarView: UIView {
 
             containerLeadingNormal,
             candidatesContainer.trailingAnchor.constraint(equalTo: toolCapsule.leadingAnchor, constant: -8),
+            // 候选区铺满键上整块区域（顶到底）
             candidatesContainer.topAnchor.constraint(equalTo: topAnchor),
             candidatesContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-            // 候选条纵向居中，编码不挤占其竖直空间
-            stack.leadingAnchor.constraint(equalTo: candidatesContainer.leadingAnchor),
-            stack.trailingAnchor.constraint(lessThanOrEqualTo: candidatesContainer.trailingAnchor),
-            stack.centerYAnchor.constraint(equalTo: candidatesContainer.centerYAnchor),
-            stack.heightAnchor.constraint(equalToConstant: 28),
+            collectionView.leadingAnchor.constraint(equalTo: candidatesContainer.leadingAnchor),
+            collectionView.trailingAnchor.constraint(equalTo: candidatesContainer.trailingAnchor),
+            collectionView.topAnchor.constraint(equalTo: candidatesContainer.topAnchor),
+            collectionView.bottomAnchor.constraint(equalTo: candidatesContainer.bottomAnchor),
 
             loneCodeLabel.leadingAnchor.constraint(equalTo: candidatesContainer.leadingAnchor, constant: 4),
             loneCodeLabel.trailingAnchor.constraint(lessThanOrEqualTo: candidatesContainer.trailingAnchor, constant: -4),
@@ -349,11 +445,12 @@ final class CandidateBarView: UIView {
         super.layoutSubviews()
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
-        if !lastCandidates.isEmpty, stack.arrangedSubviews.isEmpty {
-            rebuildVisibleChipsIfNeeded(force: true)
-            refreshCodeDisplay()
-        } else if lastCandidates.isEmpty, !lastPreedit.isEmpty, !loneCodeLabel.isHidden {
-            // 布局完成后按候选区实宽裁切编码，防止顶开工具栏
+        // 高度变化时刷新 cell 尺寸，保证撑满候选区
+        if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+            layout.invalidateLayout()
+        }
+        refreshFittingCount()
+        if lastCandidates.isEmpty, !lastPreedit.isEmpty, !loneCodeLabel.isHidden {
             refreshCodeDisplay()
         }
     }
@@ -388,9 +485,14 @@ final class CandidateBarView: UIView {
     }
 
     func setExpanded(_ expanded: Bool) {
+        let changed = isExpanded != expanded
         isExpanded = expanded
         updateExpandIcon()
-        // 收起后按是否仍有溢出候选刷新可用性
+        // 展开：首行改为固定一屏（不横滑）；收起：恢复全部候选可横滑
+        if changed {
+            reloadCandidates(resetOffset: true)
+            refreshCodeDisplay()
+        }
         updateExpandAvailability(overflow: visibleCount > 0 && visibleCount < lastCandidates.count)
     }
 
@@ -418,7 +520,8 @@ final class CandidateBarView: UIView {
         containerLeadingAddWord.isActive = true
         setNeedsLayout()
         layoutIfNeeded()
-        rebuildVisibleChipsIfNeeded(force: true)
+        updateDisplayedPreeditCode()
+        reloadCandidates(resetOffset: true)
         refreshCodeDisplay()
 
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
@@ -545,10 +648,14 @@ final class CandidateBarView: UIView {
             let idle = !isAddWordMode && candidates.isEmpty && preedit.isEmpty
             candidatesContainer.isHidden = idle
 
-            if candidatesChanged {
-                rebuildVisibleChipsIfNeeded(force: true)
+            if candidatesChanged || preeditChanged {
+                // 先算好首格编码，再刷新列表，避免闪一下无编码
+                updateDisplayedPreeditCode()
             }
-            if preeditChanged || candidatesChanged {
+            if candidatesChanged {
+                reloadCandidates(resetOffset: true)
+            }
+            if candidatesChanged || preeditChanged {
                 refreshCodeDisplay()
             }
 
@@ -565,15 +672,30 @@ final class CandidateBarView: UIView {
         }
     }
 
-    private func refreshCodeDisplay() {
-        // 先清掉所有 chip 上的编码
-        for case let chip as CandidateChipView in stack.arrangedSubviews {
-            chip.setPreeditCode(nil)
-            chip.onCodeTap = nil
+    private func updateDisplayedPreeditCode() {
+        guard !lastCandidates.isEmpty, !lastPreedit.isEmpty else {
+            displayedPreeditCode = nil
+            return
         }
+        // 编码宽度不超过首词文字，紧贴词条不画出格外
+        let font = CandidateBarCell.codeFont
+        let maxW = CandidateBarCell.preferredCodeMaxWidth(forCandidate: lastCandidates[0])
+        displayedPreeditCode = Self.middleTruncated(lastPreedit, font: font, maxWidth: maxW)
+    }
 
+    /// 栏内实际展示的候选：展开时仅一屏能放下的，收起时全部（可横滑）
+    private var barDisplayedCandidates: [String] {
+        let available = candidatesContainer.bounds.width
+        if isExpanded, available > 1 {
+            return Self.fittingCandidates(lastCandidates, inWidth: available)
+        }
+        return lastCandidates
+    }
+
+    private func refreshCodeDisplay() {
         if lastCandidates.isEmpty {
-            stack.isHidden = true
+            collectionView.isHidden = true
+            displayedPreeditCode = nil
             if !lastPreedit.isEmpty {
                 loneCodeLabel.isHidden = false
                 let font = UIFont.systemFont(ofSize: 20, weight: .medium)
@@ -597,59 +719,46 @@ final class CandidateBarView: UIView {
         }
 
         loneCodeLabel.isHidden = true
-        stack.isHidden = false
-        // 编码挂在首个候选上；过长则中间折叠，横向可伸到候选区右缘
-        if !lastPreedit.isEmpty, let first = stack.arrangedSubviews.first as? CandidateChipView {
-            let font = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
-            let maxW = max(24, candidatesContainer.bounds.width - 14)
-            let display = candidatesContainer.bounds.width > 1
-                ? Self.middleTruncated(lastPreedit, font: font, maxWidth: maxW)
-                : lastPreedit
-            first.setPreeditCode(display)
-            first.onCodeTap = { [weak self] in
-                guard let self else { return }
-                self.delegate?.candidateBarDidTapCode(self)
-            }
+        collectionView.isHidden = false
+        updateDisplayedPreeditCode()
+        // 只刷首格编码展示
+        if collectionView.numberOfSections > 0, collectionView.numberOfItems(inSection: 0) > 0 {
+            collectionView.reloadItems(at: [IndexPath(item: 0, section: 0)])
         }
     }
 
-    private func rebuildVisibleChipsIfNeeded(force: Bool = false) {
+    private func reloadCandidates(resetOffset: Bool) {
+        collectionView.reloadData()
+        if resetOffset {
+            collectionView.setContentOffset(.zero, animated: false)
+        }
+        refreshFittingCount()
+        collectionView.collectionViewLayout.invalidateLayout()
+    }
+
+    private func refreshFittingCount() {
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
-
         if lastCandidates.isEmpty {
-            if !stack.arrangedSubviews.isEmpty {
-                stack.arrangedSubviews.forEach {
-                    stack.removeArrangedSubview($0)
-                    $0.removeFromSuperview()
-                }
-            }
             visibleCount = 0
+            collectionView.isScrollEnabled = false
+            collectionView.alwaysBounceHorizontal = false
             updateExpandAvailability(overflow: false)
             return
         }
-
-        let visible = Self.fittingCandidates(lastCandidates, inWidth: available)
-        let current = stack.arrangedSubviews.compactMap { ($0 as? CandidateChipView)?.candidateText }
-        if current == visible {
-            visibleCount = visible.count
-            updateExpandAvailability(overflow: visible.count < lastCandidates.count)
-            return
+        let fittingCount = Self.fittingCandidates(lastCandidates, inWidth: available).count
+        let displayedCount = barDisplayedCandidates.count
+        let needsReload = isExpanded && collectionView.numberOfSections > 0
+            && collectionView.numberOfItems(inSection: 0) != displayedCount
+        visibleCount = fittingCount
+        // 展开后首行固定，禁止横滑；收起才允许滚选更多
+        let canScroll = !isExpanded && fittingCount < lastCandidates.count
+        collectionView.isScrollEnabled = canScroll
+        collectionView.alwaysBounceHorizontal = canScroll
+        updateExpandAvailability(overflow: fittingCount < lastCandidates.count)
+        if needsReload {
+            collectionView.reloadData()
         }
-
-        stack.arrangedSubviews.forEach {
-            stack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        for (idx, text) in visible.enumerated() {
-            let chip = CandidateChipView(text: text)
-            chip.apply(theme: theme)
-            chip.tag = idx
-            chip.addTarget(self, action: #selector(candidateTapped(_:)), for: .touchUpInside)
-            stack.addArrangedSubview(chip)
-        }
-        visibleCount = visible.count
-        updateExpandAvailability(overflow: visible.count < lastCandidates.count)
     }
 
     // 仅当栏内放不下全部候选（或已展开可收起）时激活展开按钮
@@ -665,17 +774,13 @@ final class CandidateBarView: UIView {
         var result: [String] = []
         let spacing: CGFloat = 4
         for text in candidates {
-            let chipWidth = CandidateChipView.preferredWidth(for: text)
+            let chipWidth = CandidateBarCell.preferredWidth(for: text)
             let extra = result.isEmpty ? chipWidth : spacing + chipWidth
             if used + extra > width { break }
             used += extra
             result.append(text)
         }
         return result
-    }
-
-    @objc private func candidateTapped(_ sender: UIControl) {
-        delegate?.candidateBar(self, didSelect: sender.tag)
     }
 
     @objc private func codeTapped() {
@@ -695,5 +800,49 @@ final class CandidateBarView: UIView {
         } else if sender === saveAddButton {
             delegate?.candidateBarDidSaveAddWord(self)
         }
+    }
+}
+
+extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        barDisplayedCandidates.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(
+            withReuseIdentifier: CandidateBarCell.reuseId,
+            for: indexPath
+        ) as! CandidateBarCell
+        let items = barDisplayedCandidates
+        let text = items[indexPath.item]
+        let code = indexPath.item == 0 ? displayedPreeditCode : nil
+        cell.configure(
+            text: text,
+            preeditCode: code,
+            theme: theme,
+            index: indexPath.item,
+            onCodeTap: code == nil ? nil : { [weak self] in
+                guard let self else { return }
+                self.delegate?.candidateBarDidTapCode(self)
+            }
+        )
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        collectionView.deselectItem(at: indexPath, animated: false)
+        // 栏内下标与全局下标一致（展开时仅为前缀一屏）
+        delegate?.candidateBar(self, didSelect: indexPath.item)
+    }
+
+    func collectionView(
+        _ collectionView: UICollectionView,
+        layout collectionViewLayout: UICollectionViewLayout,
+        sizeForItemAt indexPath: IndexPath
+    ) -> CGSize {
+        let text = barDisplayedCandidates[indexPath.item]
+        // 高度必须等于候选区全高，整格都是点击热区
+        let height = max(collectionView.bounds.height, 52)
+        return CGSize(width: CandidateBarCell.preferredWidth(for: text), height: height)
     }
 }
