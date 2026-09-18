@@ -210,6 +210,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func insertCommittedText(_ text: String) {
         if keyboardView.isAddWordMode {
+            // 上屏内容写入词条；若正在改编码则先切回词条焦点
+            if keyboardView.isEditingAddWordCode {
+                keyboardView.setEditingAddWordCode(false)
+            }
             keyboardView.appendAddWordText(text)
         } else {
             textProxy.insertText(text)
@@ -315,6 +319,12 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleCharacter(_ text: String) {
+        // 造词改编码：字母直接写入编码（最多 4 位），不进 Rime
+        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
+            clearCompositionIfNeeded()
+            keyboardView.appendAddWordCode(text)
+            return
+        }
         // 英文模式：直出，不走 Rime
         if keyboardView.isEnglishMode {
             if keyboardView.isAddWordMode {
@@ -381,7 +391,18 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
     }
 
+    /// 有未上屏编码时清空，避免与造词改码冲突
+    private func clearCompositionIfNeeded() {
+        guard engineStarted, let snap = engine.snapshot(), snap.isComposing else { return }
+        engine.clearComposition()
+        refreshCandidates()
+    }
+
     private func handleSpace() {
+        // 改编码时忽略空格
+        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
+            return
+        }
         if keyboardView.isEnglishMode {
             if keyboardView.isAddWordMode {
                 keyboardView.appendAddWordText(" ")
@@ -417,6 +438,12 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleDelete() {
+        // 改编码时 ⌫ 删编码字符
+        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
+            clearCompositionIfNeeded()
+            keyboardView.deleteAddWordBackward()
+            return
+        }
         // 使用候选刷新时缓存的编码状态，避免每次回删先同步查询 Rime context
         if engineStarted, !lastPreedit.isEmpty {
             _ = engine.processKey(0xff08, modifiers: 0)
@@ -497,9 +524,11 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         saveAddWordIfPossible()
     }
 
-    func keyboardViewDidTapLanguage(_ view: SystemLikeKeyboardView) {
-        feedback.tap()
-        handle(key: .toggleLanguage)
+    func keyboardView(_ view: SystemLikeKeyboardView, didChangeAddWordEditingCode editingCode: Bool) {
+        // 切到改编码时清掉中间未上屏码，避免键入同时进 Rime
+        if editingCode {
+            clearCompositionIfNeeded()
+        }
     }
 
     private func saveAddWordIfPossible() {

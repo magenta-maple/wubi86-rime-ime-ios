@@ -7,7 +7,8 @@ protocol CandidateBarViewDelegate: AnyObject {
     func candidateBarDidTapAddWord(_ bar: CandidateBarView)
     func candidateBarDidCancelAddWord(_ bar: CandidateBarView)
     func candidateBarDidSaveAddWord(_ bar: CandidateBarView)
-    func candidateBarDidTapLanguage(_ bar: CandidateBarView)
+    /// 造词焦点在编码/词条间切换
+    func candidateBar(_ bar: CandidateBarView, didChangeAddWordEditingCode editingCode: Bool)
 }
 
 /// 首行候选格：外层满高热区；词条统一纵向居中；编码在文字对齐基础上左贴紧定位
@@ -16,6 +17,8 @@ private final class CandidateBarCell: UICollectionViewCell {
     static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
     static let codeFont = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
     static let horizontalPadding: CGFloat = 10
+    /// 不可见但可点的热区底色（避免 .clear 被当成无命中）
+    private static let hitFill = UIColor.white.withAlphaComponent(0.01)
     /// 调试：画出整格热区（装真机看完后关掉）
     static var showHitAreaDebug = false
 
@@ -30,7 +33,12 @@ private final class CandidateBarCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         clipsToBounds = true
+        isOpaque = false
         contentView.clipsToBounds = true
+        contentView.isOpaque = false
+        // 整格铺不可见底色，保证满高可点
+        backgroundColor = Self.hitFill
+        contentView.backgroundColor = Self.hitFill
 
         // 外层整格 = 点击热区（铺满候选栏高度）
         hitAreaDebugView.isUserInteractionEnabled = false
@@ -88,6 +96,20 @@ private final class CandidateBarCell: UICollectionViewCell {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    // 整格命中（与键帽外层热区同理），不因透明子视图漏点
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01, bounds.contains(point) else {
+            return nil
+        }
+        if !codeHitButton.isHidden {
+            let codePoint = convert(point, to: codeHitButton)
+            if codeHitButton.bounds.contains(codePoint) {
+                return codeHitButton
+            }
+        }
+        return self
+    }
+
     static func preferredWidth(for text: String) -> CGFloat {
         let textWidth = (text as NSString).size(withAttributes: [.font: candidateFont]).width
         return ceil(textWidth) + horizontalPadding * 2
@@ -135,13 +157,15 @@ private final class CandidateBarCell: UICollectionViewCell {
             // 调试态保留热区底色，高亮时加深描边
             hitAreaDebugView.layer.borderWidth = on ? 2.5 : 1
             hitAreaDebugView.layer.borderColor = (on ? UIColor.systemRed : UIColor.systemRed.withAlphaComponent(0.85)).cgColor
-            contentView.backgroundColor = .clear
+            backgroundColor = Self.hitFill
+            contentView.backgroundColor = Self.hitFill
         } else {
-            contentView.backgroundColor = on
-                ? theme.specialKeyFill.withAlphaComponent(0.35)
-                : .clear
+            let fill = on ? theme.specialKeyFill.withAlphaComponent(0.35) : Self.hitFill
+            backgroundColor = fill
+            contentView.backgroundColor = fill
         }
         contentView.layer.cornerRadius = 6
+        layer.cornerRadius = 6
     }
 
     override var isHighlighted: Bool {
@@ -195,17 +219,16 @@ final class CandidateBarView: UIView {
     private let candidatesContainer = UIView()
     private let collectionView: UICollectionView
     private let loneCodeLabel = UILabel()
+    private let englishHintLabel = UILabel()
 
-    /// 右侧一体胶囊：展开 | 造词 | 中/En
+    /// 右侧一体胶囊：展开 | 造词
     private let toolCapsule = UIView()
     private let toolStack = UIStackView()
     private let expandButton = UIButton(type: .system)
     private let addButton = UIButton(type: .system)
-    private let languageButton = UIButton(type: .system)
     private let cancelAddButton = UIButton(type: .system)
     private let saveAddButton = UIButton(type: .system)
     private let dividerExpandAdd = ToolDividerView()
-    private let dividerAddLang = ToolDividerView()
     private let dividerCancelSave = ToolDividerView()
     private let separator = UIView()
 
@@ -220,6 +243,8 @@ final class CandidateBarView: UIView {
     private(set) var isAddWordMode = false
     private(set) var addWordCode = ""
     private(set) var addWordText = ""
+    /// 造词时焦点：点选编码可改码，点选词条继续组词
+    private(set) var isEditingAddWordCode = false
 
     private var containerLeadingNormal: NSLayoutConstraint!
     private var containerLeadingAddWord: NSLayoutConstraint!
@@ -236,7 +261,6 @@ final class CandidateBarView: UIView {
         clipsToBounds = false
         setupViews()
         setupConstraints()
-        refreshLanguageBadge()
         applyToolCapsuleChrome()
         CandidateBarCell.showHitAreaDebug = Self.showHitAreaDebug
         refreshContainerHitAreaDebug()
@@ -263,8 +287,12 @@ final class CandidateBarView: UIView {
     private func setupViews() {
         // 造词状态：编码最多 4 位且与候选同字号；词条过长保留首尾两字
         addWordCodeLabel.font = .systemFont(ofSize: 20, weight: .medium)
+        addWordCodeLabel.isUserInteractionEnabled = true
         addWordCodeLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         addWordCodeLabel.setContentHuggingPriority(.required, for: .horizontal)
+        addWordCodeLabel.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(addWordCodeTapped))
+        )
 
         addWordArrowLabel.text = "→"
         addWordArrowLabel.font = .systemFont(ofSize: 16, weight: .regular)
@@ -273,8 +301,12 @@ final class CandidateBarView: UIView {
 
         addWordTextLabel.font = .systemFont(ofSize: 18, weight: .semibold)
         addWordTextLabel.lineBreakMode = .byClipping
+        addWordTextLabel.isUserInteractionEnabled = true
         addWordTextLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         addWordTextLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        addWordTextLabel.addGestureRecognizer(
+            UITapGestureRecognizer(target: self, action: #selector(addWordTextTapped))
+        )
 
         addWordStatusStack.axis = .horizontal
         addWordStatusStack.alignment = .center
@@ -309,12 +341,6 @@ final class CandidateBarView: UIView {
         addButton.setTitle("造词", for: .normal)
         addButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
 
-        // 中/En：点击切换输入语言
-        configureToolButton(languageButton)
-        languageButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 4, bottom: 0, right: 4)
-        languageButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .bold)
-        languageButton.accessibilityLabel = "切换中英文"
-
         configureToolButton(cancelAddButton)
         cancelAddButton.setTitle("取消", for: .normal)
         cancelAddButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
@@ -325,16 +351,14 @@ final class CandidateBarView: UIView {
         saveAddButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
         saveAddButton.isHidden = true
 
-        for b in [expandButton, addButton, languageButton, cancelAddButton, saveAddButton] {
+        for b in [expandButton, addButton, cancelAddButton, saveAddButton] {
             b.addTarget(self, action: #selector(buttonTapped(_:)), for: .touchUpInside)
         }
 
-        // 默认工具：展开 | 造词 | 中/En
+        // 默认工具：展开 | 造词
         toolStack.addArrangedSubview(expandButton)
         toolStack.addArrangedSubview(dividerExpandAdd)
         toolStack.addArrangedSubview(addButton)
-        toolStack.addArrangedSubview(dividerAddLang)
-        toolStack.addArrangedSubview(languageButton)
         // 造词工具（默认隐藏）
         toolStack.addArrangedSubview(cancelAddButton)
         toolStack.addArrangedSubview(dividerCancelSave)
@@ -375,6 +399,15 @@ final class CandidateBarView: UIView {
         loneCodeWidth = loneCodeLabel.widthAnchor.constraint(equalToConstant: 40)
         loneCodeWidth.priority = .defaultHigh
 
+        // 英文模式提示：淡色 English，字号与候选一致
+        englishHintLabel.text = "English"
+        englishHintLabel.font = CandidateBarCell.candidateFont
+        englishHintLabel.textAlignment = .left
+        englishHintLabel.isUserInteractionEnabled = false
+        englishHintLabel.isHidden = true
+        englishHintLabel.translatesAutoresizingMaskIntoConstraints = false
+        candidatesContainer.addSubview(englishHintLabel)
+
         separator.translatesAutoresizingMaskIntoConstraints = false
         addSubview(separator)
     }
@@ -410,8 +443,6 @@ final class CandidateBarView: UIView {
             addButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             cancelAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             saveAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
-            languageButton.widthAnchor.constraint(equalToConstant: 30),
-            languageButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
 
             addWordStatusStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             addWordStatusStack.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -433,6 +464,10 @@ final class CandidateBarView: UIView {
             loneCodeLabel.centerYAnchor.constraint(equalTo: candidatesContainer.centerYAnchor),
             loneCodeLabel.heightAnchor.constraint(equalToConstant: 32),
             loneCodeWidth,
+
+            englishHintLabel.leadingAnchor.constraint(equalTo: candidatesContainer.leadingAnchor, constant: 10),
+            englishHintLabel.centerYAnchor.constraint(equalTo: candidatesContainer.centerYAnchor),
+            englishHintLabel.trailingAnchor.constraint(lessThanOrEqualTo: candidatesContainer.trailingAnchor, constant: -8),
 
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),
             separator.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -457,19 +492,40 @@ final class CandidateBarView: UIView {
 
     func setEnglishMode(_ english: Bool) {
         isEnglishMode = english
-        refreshLanguageBadge()
+        refreshCandidatesAreaVisibility()
     }
 
-    private func refreshLanguageBadge() {
-        languageButton.setTitle(isEnglishMode ? "En" : "中", for: .normal)
+    // 英文模式在候选区显示淡色 English；中文按编码/候选显隐
+    private func refreshCandidatesAreaVisibility() {
+        englishHintLabel.textColor = theme.keyTitle.withAlphaComponent(0.32)
+
+        if isAddWordMode {
+            englishHintLabel.isHidden = true
+            candidatesContainer.isHidden = false
+            return
+        }
+        if isEnglishMode {
+            candidatesContainer.isHidden = false
+            englishHintLabel.isHidden = false
+            collectionView.isHidden = true
+            loneCodeLabel.isHidden = true
+            return
+        }
+
+        englishHintLabel.isHidden = true
+        let idle = lastCandidates.isEmpty && lastPreedit.isEmpty
+        candidatesContainer.isHidden = idle
+        if !idle {
+            refreshCodeDisplay()
+        }
     }
 
     private func applyToolCapsuleChrome() {
         toolCapsule.backgroundColor = theme.specialKeyFill.withAlphaComponent(0.55)
         let hairline = theme.keyTitle.withAlphaComponent(0.18)
-        [dividerExpandAdd, dividerAddLang, dividerCancelSave].forEach { $0.backgroundColor = hairline }
+        [dividerExpandAdd, dividerCancelSave].forEach { $0.backgroundColor = hairline }
         let tint = theme.keyTitle
-        [expandButton, addButton, languageButton, cancelAddButton, saveAddButton].forEach { $0.tintColor = tint }
+        [expandButton, addButton, cancelAddButton, saveAddButton].forEach { $0.tintColor = tint }
     }
 
     func apply(theme: KeyboardTheme) {
@@ -479,9 +535,14 @@ final class CandidateBarView: UIView {
         addWordCodeLabel.textColor = theme.keyTitle
         addWordArrowLabel.textColor = theme.keyTitle.withAlphaComponent(0.7)
         addWordTextLabel.textColor = theme.keyTitle
+        if isAddWordMode {
+            refreshAddWordStatus()
+        }
         separator.backgroundColor = theme.separator
         loneCodeLabel.textColor = theme.keyTitle
+        englishHintLabel.textColor = theme.keyTitle.withAlphaComponent(0.32)
         update(preedit: lastPreedit, candidates: lastCandidates)
+        refreshCandidatesAreaVisibility()
     }
 
     func setExpanded(_ expanded: Bool) {
@@ -505,14 +566,16 @@ final class CandidateBarView: UIView {
         expandButton.accessibilityLabel = isExpanded ? "收起候选" : "展开候选"
     }
 
-    /// 进入造词：左侧显示锁定码与词条，中间仍可看编码/候选继续组词
+    /// 进入造词：左侧显示编码与词条（可点选切换编辑目标），中间仍可看编码/候选继续组词
     func beginAddWord(code: String, text: String) {
         isAddWordMode = true
+        isEditingAddWordCode = false
         addWordCode = String(code.lowercased().prefix(4))
         addWordText = text
         refreshAddWordStatus()
         updateSaveEnabled()
         candidatesContainer.isHidden = false
+        englishHintLabel.isHidden = true
 
         addWordStatusStack.alpha = 0
         addWordStatusStack.isHidden = false
@@ -523,6 +586,7 @@ final class CandidateBarView: UIView {
         updateDisplayedPreeditCode()
         reloadCandidates(resetOffset: true)
         refreshCodeDisplay()
+        refreshCandidatesAreaVisibility()
 
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
             self.setToolMode(addWord: true, animated: false)
@@ -533,6 +597,7 @@ final class CandidateBarView: UIView {
 
     func endAddWord() {
         isAddWordMode = false
+        isEditingAddWordCode = false
         addWordCode = ""
         addWordText = ""
 
@@ -547,7 +612,16 @@ final class CandidateBarView: UIView {
             self.addWordStatusStack.isHidden = true
             self.addWordStatusStack.alpha = 1
             self.update(preedit: self.lastPreedit, candidates: self.lastCandidates)
+            self.refreshCandidatesAreaVisibility()
         }
+    }
+
+    /// 切换造词编辑目标：编码 / 词条
+    func setEditingAddWordCode(_ editingCode: Bool) {
+        guard isAddWordMode, isEditingAddWordCode != editingCode else { return }
+        isEditingAddWordCode = editingCode
+        refreshAddWordStatus()
+        delegate?.candidateBar(self, didChangeAddWordEditingCode: editingCode)
     }
 
     private func setToolMode(addWord: Bool, animated: Bool) {
@@ -555,8 +629,6 @@ final class CandidateBarView: UIView {
         expandButton.isHidden = !showNormal
         dividerExpandAdd.isHidden = !showNormal
         addButton.isHidden = !showNormal
-        dividerAddLang.isHidden = !showNormal
-        languageButton.isHidden = !showNormal
 
         cancelAddButton.isHidden = showNormal
         dividerCancelSave.isHidden = showNormal
@@ -565,22 +637,76 @@ final class CandidateBarView: UIView {
     }
 
     func appendAddWordText(_ text: String) {
-        guard isAddWordMode else { return }
+        guard isAddWordMode, !isEditingAddWordCode else { return }
         addWordText += text
         refreshAddWordStatus()
         updateSaveEnabled()
     }
 
+    /// 编辑编码：只收 a–z，最多 4 位
+    func appendAddWordCode(_ text: String) {
+        guard isAddWordMode, isEditingAddWordCode else { return }
+        let filtered = text.lowercased().filter { $0 >= "a" && $0 <= "z" }
+        guard !filtered.isEmpty else { return }
+        let room = max(0, 4 - addWordCode.count)
+        guard room > 0 else { return }
+        addWordCode += String(filtered.prefix(room))
+        refreshAddWordStatus()
+        updateSaveEnabled()
+    }
+
     func deleteAddWordBackward() {
-        guard isAddWordMode, !addWordText.isEmpty else { return }
-        addWordText.removeLast()
+        guard isAddWordMode else { return }
+        if isEditingAddWordCode {
+            guard !addWordCode.isEmpty else { return }
+            addWordCode.removeLast()
+        } else {
+            guard !addWordText.isEmpty else { return }
+            addWordText.removeLast()
+        }
         refreshAddWordStatus()
         updateSaveEnabled()
     }
 
     private func refreshAddWordStatus() {
-        addWordCodeLabel.text = addWordCode.isEmpty ? "?" : addWordCode
-        addWordTextLabel.text = Self.displayTruncatedWord(addWordText)
+        let codeDisplay = addWordCode.isEmpty ? "?" : addWordCode
+        let textDisplay = Self.displayTruncatedWord(addWordText)
+        let active = theme.keyTitle
+        let inactive = theme.keyTitle.withAlphaComponent(0.45)
+        // 当前编辑目标加下划线，另一项略淡
+        if isEditingAddWordCode {
+            addWordCodeLabel.attributedText = underlined(codeDisplay, color: active, font: addWordCodeLabel.font)
+            addWordTextLabel.attributedText = plain(textDisplay, color: inactive, font: addWordTextLabel.font)
+        } else {
+            addWordCodeLabel.attributedText = plain(codeDisplay, color: inactive, font: addWordCodeLabel.font)
+            addWordTextLabel.attributedText = underlined(textDisplay, color: active, font: addWordTextLabel.font)
+        }
+    }
+
+    private func plain(_ text: String, color: UIColor, font: UIFont?) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [
+            .font: font ?? UIFont.systemFont(ofSize: 18),
+            .foregroundColor: color
+        ])
+    }
+
+    private func underlined(_ text: String, color: UIColor, font: UIFont?) -> NSAttributedString {
+        NSAttributedString(string: text, attributes: [
+            .font: font ?? UIFont.systemFont(ofSize: 18),
+            .foregroundColor: color,
+            .underlineStyle: NSUnderlineStyle.single.rawValue,
+            .underlineColor: color.withAlphaComponent(0.85)
+        ])
+    }
+
+    @objc private func addWordCodeTapped() {
+        guard isAddWordMode else { return }
+        setEditingAddWordCode(true)
+    }
+
+    @objc private func addWordTextTapped() {
+        guard isAddWordMode else { return }
+        setEditingAddWordCode(false)
     }
 
     private static func displayTruncatedWord(_ text: String) -> String {
@@ -645,7 +771,7 @@ final class CandidateBarView: UIView {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
 
-            let idle = !isAddWordMode && candidates.isEmpty && preedit.isEmpty
+            let idle = !isAddWordMode && !isEnglishMode && candidates.isEmpty && preedit.isEmpty
             candidatesContainer.isHidden = idle
 
             if candidatesChanged || preeditChanged {
@@ -658,6 +784,7 @@ final class CandidateBarView: UIView {
             if candidatesChanged || preeditChanged {
                 refreshCodeDisplay()
             }
+            refreshCandidatesAreaVisibility()
 
             if !isAddWordMode {
                 // 展开按钮仅在有溢出候选时激活（见 updateExpandAvailability）
@@ -793,8 +920,6 @@ final class CandidateBarView: UIView {
             delegate?.candidateBarDidTapExpand(self)
         } else if sender === addButton {
             delegate?.candidateBarDidTapAddWord(self)
-        } else if sender === languageButton {
-            delegate?.candidateBarDidTapLanguage(self)
         } else if sender === cancelAddButton {
             delegate?.candidateBarDidCancelAddWord(self)
         } else if sender === saveAddButton {

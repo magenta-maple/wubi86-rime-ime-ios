@@ -18,8 +18,7 @@ protocol SystemLikeKeyboardCandidateDelegate: AnyObject {
     func keyboardViewDidTapAddWord(_ view: SystemLikeKeyboardView)
     func keyboardViewDidCancelAddWord(_ view: SystemLikeKeyboardView)
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView)
-    // 工具栏中/En：与底栏语言键同逻辑，但需单独触感（不经键帽 touchDown）
-    func keyboardViewDidTapLanguage(_ view: SystemLikeKeyboardView)
+    func keyboardView(_ view: SystemLikeKeyboardView, didChangeAddWordEditingCode editingCode: Bool)
 }
 
 /// 仿系统三页键盘（字母 / 数字 / 符号）
@@ -55,6 +54,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
 
     /// 造词状态由候选栏承载，键盘高度/按键布局不变
     var isAddWordMode: Bool { candidateBar.isAddWordMode }
+    var isEditingAddWordCode: Bool { candidateBar.isEditingAddWordCode }
     var addWordCode: String { candidateBar.addWordCode }
     var addWordText: String { candidateBar.addWordText }
 
@@ -175,7 +175,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             expandPanel.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
-        // 候选栏左侧中/En 与当前模式同步
+        // 候选栏英文提示与当前模式同步
         candidateBar.setEnglishMode(isEnglishMode)
     }
 
@@ -191,8 +191,16 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         candidateBar.endAddWord()
     }
 
+    func setEditingAddWordCode(_ editingCode: Bool) {
+        candidateBar.setEditingAddWordCode(editingCode)
+    }
+
     func appendAddWordText(_ text: String) {
         candidateBar.appendAddWordText(text)
+    }
+
+    func appendAddWordCode(_ text: String) {
+        candidateBar.appendAddWordCode(text)
     }
 
     func deleteAddWordBackward() {
@@ -716,10 +724,8 @@ extension SystemLikeKeyboardView: CandidateBarViewDelegate {
         candidateDelegate?.keyboardViewDidSaveAddWord(self)
     }
 
-    // 工具栏中/En：走候选栏委托以补触感，再与底栏共用切换逻辑
-    func candidateBarDidTapLanguage(_ bar: CandidateBarView) {
-        hideExpandPanel()
-        candidateDelegate?.keyboardViewDidTapLanguage(self)
+    func candidateBar(_ bar: CandidateBarView, didChangeAddWordEditingCode editingCode: Bool) {
+        candidateDelegate?.keyboardView(self, didChangeAddWordEditingCode: editingCode)
     }
 }
 
