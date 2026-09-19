@@ -8,8 +8,14 @@ enum KeyboardPrefs {
     }
 
     private static let hapticEnabledKey = "keyboard.haptic.enabled"
-    private static let hapticIntensityKey = "keyboard.haptic.intensity"
+    /// 旧版 3 档（0 轻 / 1 中 / 2 强），仅用于迁移
+    private static let hapticIntensityLegacyKey = "keyboard.haptic.intensity"
+    /// 新版 5 档 0...4
+    private static let hapticIntensityLevelKey = "keyboard.haptic.intensity.level"
     private static let accentHexKey = "keyboard.accent.hex"
+
+    /// 震动力度最大档位（极轻…极重）
+    static let hapticIntensityMaxLevel = 4
 
     /// 默认按键箭头色 #F95353
     static let defaultAccentHex = "F95353"
@@ -37,30 +43,57 @@ enum KeyboardPrefs {
         set { defaults.set(newValue, forKey: hapticEnabledKey) }
     }
 
-    /// 震动力度档位：0 轻 / 1 中 / 2 强（默认中）
+    /// 震动力度档位：0 极轻 / 1 轻 / 2 中 / 3 重 / 4 极重（默认中）
     static var hapticIntensityLevel: Int {
         get {
-            if defaults.object(forKey: hapticIntensityKey) == nil { return 1 }
-            return min(2, max(0, defaults.integer(forKey: hapticIntensityKey)))
+            if defaults.object(forKey: hapticIntensityLevelKey) != nil {
+                return min(hapticIntensityMaxLevel, max(0, defaults.integer(forKey: hapticIntensityLevelKey)))
+            }
+            // 旧 3 档迁移：轻→极轻、中→中、强→极重
+            if defaults.object(forKey: hapticIntensityLegacyKey) != nil {
+                switch defaults.integer(forKey: hapticIntensityLegacyKey) {
+                case 0: return 0
+                case 2: return 4
+                default: return 2
+                }
+            }
+            return 2
         }
-        set { defaults.set(min(2, max(0, newValue)), forKey: hapticIntensityKey) }
+        set { defaults.set(min(hapticIntensityMaxLevel, max(0, newValue)), forKey: hapticIntensityLevelKey) }
     }
 
     /// 供 UIImpactFeedback 使用的强度 0...1
     static var hapticIntensity: Double {
-        switch hapticIntensityLevel {
-        case 0: return 0.45
-        case 2: return 1.0
-        default: return 0.75
+        intensity(for: hapticIntensityLevel)
+    }
+
+    static func intensity(for level: Int) -> Double {
+        switch min(hapticIntensityMaxLevel, max(0, level)) {
+        case 0: return 0.28
+        case 1: return 0.45
+        case 3: return 0.88
+        case 4: return 1.0
+        default: return 0.68
         }
     }
 
     static var hapticIntensityTitle: String {
-        switch hapticIntensityLevel {
-        case 0: return "轻"
-        case 2: return "强"
+        title(for: hapticIntensityLevel)
+    }
+
+    static func title(for level: Int) -> String {
+        switch min(hapticIntensityMaxLevel, max(0, level)) {
+        case 0: return "极轻"
+        case 1: return "轻"
+        case 3: return "重"
+        case 4: return "极重"
         default: return "中"
         }
+    }
+
+    /// 高档位用 rigid 触感，手感更「实」
+    static var hapticUsesRigidStyle: Bool {
+        hapticIntensityLevel >= 3
     }
 
     /// 按键按下三角颜色（6 位 RGB hex，无 #）

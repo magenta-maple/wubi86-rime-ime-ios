@@ -19,8 +19,8 @@ final class InputFeedback {
     func tap() {
         if KeyboardPrefs.hapticEnabled {
             let intensity = CGFloat(KeyboardPrefs.hapticIntensity)
-            // 触感先同步发出；强档用 rigid，其余用 medium
-            if KeyboardPrefs.hapticIntensityLevel >= 2 {
+            // 触感先同步发出；重/极重用 rigid，其余用 medium
+            if KeyboardPrefs.hapticUsesRigidStyle {
                 rigid.impactOccurred(intensity: intensity)
                 rigid.prepare()
             } else {

@@ -141,10 +141,29 @@ struct SetupGuideView: View {
                         .onChange(of: hapticEnabled) { value in
                             KeyboardPrefs.hapticEnabled = value
                         }
-                    Picker("震动力度", selection: $hapticLevel) {
-                        Text("轻").tag(0)
-                        Text("中").tag(1)
-                        Text("强").tag(2)
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("震动力度")
+                            Spacer()
+                            Text(KeyboardPrefs.title(for: hapticLevel))
+                                .foregroundStyle(.secondary)
+                        }
+                        HStack(spacing: 10) {
+                            Text("极轻")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Slider(
+                                value: Binding(
+                                    get: { Double(hapticLevel) },
+                                    set: { hapticLevel = Int($0.rounded()) }
+                                ),
+                                in: 0...Double(KeyboardPrefs.hapticIntensityMaxLevel),
+                                step: 1
+                            )
+                            Text("极重")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     .disabled(!hapticEnabled)
                     .onChange(of: hapticLevel) { value in
@@ -237,14 +256,16 @@ struct SetupGuideView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // 短小「完成」靠右；底边留缝，避免贴死键盘顶
+                // 键盘上方仅放收起图标，无底板
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("关闭") { isTestFieldFocused = false }
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .padding(.bottom, 6)
+                    Button {
+                        isTestFieldFocused = false
+                    } label: {
+                        Image(systemName: "keyboard.chevron.compact.down")
+                            .font(.body.weight(.semibold))
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .onAppear {
