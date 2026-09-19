@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="玫枫五笔隐私政策：说明输入、本地词库、可选云端同步与局域网配置管理如何处理您的数据。" />
+  <title>玫枫五笔 · 隐私政策</title>
+  <link rel="icon" href="../assets/favicon.png" type="image/png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=20260919" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <a class="brand" href="../support/">
+      <img src="../assets/favicon.png" alt="玫枫五笔" width="40" height="40" />
+      <span>
+        <strong>玫枫五笔</strong>
+        <small>Privacy</small>
+      </span>
+    </a>
+    <nav>
+      <a href="../support/">介绍与支持</a>
+      <a href="#policy">政策正文</a>
+      <a href="#contact">联系</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero reveal">
+      <div class="hero-badge">
+        <img src="../assets/favicon.png" alt="" width="64" height="64" />
+      </div>
+      <p class="eyebrow">Privacy Policy</p>
+      <h1>隐私政策</h1>
+      <p class="lede">
+        玫枫五笔以本地优先为原则：日常输入与词库默认保存在您的设备上。
+        云端同步与局域网配置管理均为可选功能，仅在您主动使用时才会联网或开放本机服务。
+      </p>
+      <p class="meta">最近更新日期：<time datetime="2026-09-19">2026 年 9 月 19 日</time></p>
+    </section>
+
+    <nav class="toc reveal" aria-label="目录">
+      <a href="#overview">概述</a>
+      <a href="#data">收集的信息</a>
+      <a href="#keyboard">输入内容</a>
+      <a href="#access">完全访问</a>
+      <a href="#cloud">云端同步</a>
+      <a href="#lan">局域网管理</a>
+      <a href="#storage">本地存储</a>
+      <a href="#third">第三方</a>
+      <a href="#children">儿童</a>
+      <a href="#changes">变更</a>
+      <a href="#contact">联系我们</a>
+    </nav>
+
+    <article id="policy" class="policy">
+      <section id="overview" class="policy-block reveal">
+        <h2>1. 概述</h2>
+        <p>
+          本政策说明玫枫五笔 App（以下简称「本应用」）如何处理与您相关的信息。
+          本应用由开发者 Kyle 提供，是一款基于 Rime 的 iOS 五笔 86 输入法，并附带词库管理与配置工具。
+        </p>
+        <p>
+          除非您主动登录并使用云端词库同步，或主动打开局域网配置管理页，
+          本应用不会把您的输入内容或词库上传到开发者服务器。
+        </p>
+      </section>
+
+      <section id="data" class="policy-block reveal">
+        <h2>2. 我们处理哪些信息</h2>
+        <ul>
+          <li><strong>输入相关数据：</strong>编码、候选与上屏文字在输入过程中于本机由 Rime 引擎处理；本应用不会为广告或分析目的上传击键内容。</li>
+          <li><strong>用户词库与 Rime 配置：</strong>您添加的词条、分组，以及方案 / 字典等配置文件，默认保存在本机（含 App Group 共享目录）。</li>
+          <li><strong>应用设置：</strong>触感反馈、强调色等键盘偏好，保存在本机。</li>
+          <li><strong>可选云端账号：</strong>若您登录码表助手 portal，本应用会保存邮箱、昵称与鉴权令牌（JWT），并在同步时上传 / 下载您选择的用户词库内容。</li>
+          <li><strong>可选局域网访问：</strong>仅在您打开「配置文件管理」页时，本机临时提供 HTTP 服务，供同一 Wi‑Fi 下的浏览器管理配置文件。</li>
+        </ul>
+      </section>
+
+      <section id="keyboard" class="policy-block reveal">
+        <h2>3. 输入内容</h2>
+        <p>
+          本应用作为系统键盘扩展，在您授权的宿主 App 中接收按键并输出文字。
+          输入内容用于完成编码转换与候选展示，处理发生在设备本地。
+        </p>
+        <p>
+          开发者不会运营用于收集您全部击键或聊天内容的中央服务。
+          请注意：您输入到其他 App（如即时通讯、浏览器）中的内容，仍受该宿主 App 及其服务条款约束。
+        </p>
+      </section>
+
+      <section id="access" class="policy-block reveal">
+        <h2>4. 「允许完全访问」</h2>
+        <p>
+          iOS 要求：若键盘扩展需要与容器 App 共享词库、偏好设置，或使用部分网络能力，需您开启「允许完全访问」。
+          本应用用该权限读取 / 写入 App Group 中的词库与设置，以及在您主动使用时进行可选云端同步。
+        </p>
+        <p>
+          未开启完全访问时，基础输入仍可使用，但造词、共享词库与依赖共享数据的功能可能不可用。
+          您可随时在系统设置中关闭该开关。
+        </p>
+      </section>
+
+      <section id="cloud" class="policy-block reveal">
+        <h2>5. 可选云端词库同步</h2>
+        <p>
+          云端同步为<strong>可选功能</strong>。默认情况下，您无需注册或登录即可使用输入法与本地词库。
+        </p>
+        <p>
+          若您主动登录 <code>kylebing.cn/portal</code>（与码表助手相同的账号体系），本应用会：
+        </p>
+        <ul>
+          <li>将登录邮箱、密码发往您配置的 portal API 以换取 JWT（密码不会长期保存在本机）；</li>
+          <li>在本机保存账号标识、昵称与 JWT，用于后续鉴权；</li>
+          <li>在您发起同步时，上传或下载用户词库文件内容（如 <code>wubi86_jidian_user.dict.yaml</code>）；</li>
+          <li>在您主动拉取时，下载线上扩展词库镜像并覆盖本地对应文件。</li>
+        </ul>
+        <p>
+          同步内容的存储与处理亦受 portal 服务自身规则约束。您可随时退出登录；退出后本应用不再使用该账号发起同步请求。
+        </p>
+      </section>
+
+      <section id="lan" class="policy-block reveal">
+        <h2>6. 局域网配置管理</h2>
+        <p>
+          「配置文件管理」会在<strong>您进入该页时</strong>于本机启动临时 HTTP 服务，并可能请求本地网络权限以便发现局域网地址。
+          同一 Wi‑Fi 下的电脑浏览器可通过该地址浏览、上传或删除 Rime 配置文件。
+        </p>
+        <p>
+          离开该页后服务会关闭。流量仅在您的局域网设备之间传输，不会因此自动上传到互联网。
+          请勿在不可信网络环境下长时间保持该页打开，以免同网段他人误访或滥用。
+        </p>
+      </section>
+
+      <section id="storage" class="policy-block reveal">
+        <h2>7. 本地存储与账号</h2>
+        <p>
+          词库、Rime 用户目录、键盘偏好等默认保存在设备本地（含 App Group）。
+          卸载应用、清除数据或更换设备可能导致本地信息丢失；若您依赖自定义词库，建议自行导出或使用可选云端同步备份。
+        </p>
+        <p>
+          本应用本身不强制账号体系；portal 登录仅服务于可选同步功能。
+        </p>
+      </section>
+
+      <section id="third" class="policy-block reveal">
+        <h2>8. 第三方与分析</h2>
+        <p>
+          本应用不以广告追踪或第三方行为分析为目的收集您的输入内容。
+          通过 App Store 分发时，可能适用 Apple 的标准分析 / 诊断选项（由系统与您的设备设置决定）。
+        </p>
+        <p>
+          可选云端同步会与您配置的 portal 服务通信；局域网管理仅面向您指定的本机浏览器会话。
+        </p>
+      </section>
+
+      <section id="children" class="policy-block reveal">
+        <h2>9. 儿童隐私</h2>
+        <p>
+          本应用面向一般用户的文字输入场景，并不专门面向儿童。
+          若您是监护人且认为未成年人向本应用或可选云端服务提供了不当信息，请通过下方邮箱联系我们，我们会协助处理可行范围内的事宜。
+        </p>
+      </section>
+
+      <section id="changes" class="policy-block reveal">
+        <h2>10. 政策变更</h2>
+        <p>
+          我们可能因功能更新或法规要求修订本政策。更新后的版本将公布于本页面，并调整「最近更新日期」。
+          若变更较为重要，我们会尽可能通过合理方式提示您（例如应用内说明）。
+        </p>
+      </section>
+
+      <section id="contact" class="policy-block contact-block reveal">
+        <h2>11. 联系我们</h2>
+        <p>如对本隐私政策或个人数据处理有任何疑问，请通过以下邮箱联系：</p>
+        <a class="mail-card" href="mailto:kylebing@163.com">
+          <span class="mail-label">隐私相关联系邮箱</span>
+          <span class="mail-address">kylebing@163.com</span>
+        </a>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-brand">
+      <img src="../assets/favicon.png" alt="" width="28" height="28" />
+      <span>玫枫五笔 · Wubi86 Rime</span>
+    </div>
+    <div class="footer-links">
+      <a href="../support/">支持与介绍</a>
+      <a href="mailto:kylebing@163.com">kylebing@163.com</a>
+    </div>
+    <p class="copyright">© <span id="year"></span> Kyle · 玫枫五笔</p>
+  </footer>
+
+  <script src="main.js"></script>
+</body>
+</html>

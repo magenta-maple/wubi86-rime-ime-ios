@@ -46,9 +46,11 @@
 		<string>prefs</string>
 		<string>App-prefs</string>
 	</array>
+	<!-- iPad 多任务要求声明全部四个方向 -->
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
