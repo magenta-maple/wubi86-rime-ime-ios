@@ -1,5 +1,8 @@
 import UIKit
 
+/// 候选栏内候选/工具栏统一下移，减小底边留白（视觉上略偏顶）
+private let candidateBarContentShift: CGFloat = 4
+
 protocol CandidateBarViewDelegate: AnyObject {
     func candidateBar(_ bar: CandidateBarView, didSelect index: Int)
     func candidateBarDidTapExpand(_ bar: CandidateBarView)
@@ -76,8 +79,11 @@ private final class CandidateBarCell: UICollectionViewCell {
             hitAreaDebugView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             hitAreaDebugView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
-            // 词条纵向居中（首行所有候选共用此中线，保证文字齐平）；宽度随字 intrinsic
-            textLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            // 词条略偏下，与工具栏/编码区纵向对齐
+            textLabel.centerYAnchor.constraint(
+                equalTo: contentView.centerYAnchor,
+                constant: candidateBarContentShift
+            ),
             textLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Self.horizontalPadding),
             textLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -Self.horizontalPadding),
 
@@ -430,7 +436,7 @@ final class CandidateBarView: UIView {
             heightAnchor.constraint(equalToConstant: 52),
 
             toolCapsule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
-            toolCapsule.centerYAnchor.constraint(equalTo: centerYAnchor),
+            toolCapsule.centerYAnchor.constraint(equalTo: centerYAnchor, constant: candidateBarContentShift),
             toolCapsule.heightAnchor.constraint(equalToConstant: 30),
 
             toolStack.topAnchor.constraint(equalTo: toolCapsule.topAnchor),
@@ -445,7 +451,7 @@ final class CandidateBarView: UIView {
             saveAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
 
             addWordStatusStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            addWordStatusStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            addWordStatusStack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: candidateBarContentShift),
             addWordStatusStack.widthAnchor.constraint(lessThanOrEqualToConstant: 148),
 
             containerLeadingNormal,
@@ -461,12 +467,18 @@ final class CandidateBarView: UIView {
 
             loneCodeLabel.leadingAnchor.constraint(equalTo: candidatesContainer.leadingAnchor, constant: 4),
             loneCodeLabel.trailingAnchor.constraint(lessThanOrEqualTo: candidatesContainer.trailingAnchor, constant: -4),
-            loneCodeLabel.centerYAnchor.constraint(equalTo: candidatesContainer.centerYAnchor),
+            loneCodeLabel.centerYAnchor.constraint(
+                equalTo: candidatesContainer.centerYAnchor,
+                constant: candidateBarContentShift
+            ),
             loneCodeLabel.heightAnchor.constraint(equalToConstant: 32),
             loneCodeWidth,
 
             englishHintLabel.leadingAnchor.constraint(equalTo: candidatesContainer.leadingAnchor, constant: 10),
-            englishHintLabel.centerYAnchor.constraint(equalTo: candidatesContainer.centerYAnchor),
+            englishHintLabel.centerYAnchor.constraint(
+                equalTo: candidatesContainer.centerYAnchor,
+                constant: candidateBarContentShift
+            ),
             englishHintLabel.trailingAnchor.constraint(lessThanOrEqualTo: candidatesContainer.trailingAnchor, constant: -8),
 
             separator.leadingAnchor.constraint(equalTo: leadingAnchor),

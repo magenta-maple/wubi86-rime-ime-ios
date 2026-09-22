@@ -16,8 +16,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }()
 
     private var heightConstraint: NSLayoutConstraint?
-    /// 键盘内容相对 VC.view 顶边的约束（iOS 26 需上探盖住系统圆角空白带）
-    private var keyboardTopConstraint: NSLayoutConstraint?
+    /// 键盘内容自身高度（底对齐，避免唤起动画中被宿主中间高度拉伸）
+    private var keyboardHeightConstraint: NSLayoutConstraint?
     private var deleteTimer: Timer?
     private var deleteRepeatCount = 0
     private var engineStarted = false
@@ -47,9 +47,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         keyboardView.applyTraitCollection(traitCollection)
         startEngineIfNeeded()
         refreshCandidates()
-        // 切换输入法后系统会重布高度，下一帧再校准顶边
+        // 切换输入法后系统会重布高度，下一帧再校准固定高度
         DispatchQueue.main.async { [weak self] in
-            self?.syncTopBleed()
+            self?.syncKeyboardHeight()
         }
     }
 
@@ -64,20 +64,20 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        syncTopBleed()
+        syncKeyboardHeight()
     }
 
-    /// iOS 26 顶圆角空白：不再把内容上探（会上探把编码裁掉）；顶边透明露出系统底即可
-    private func syncTopBleed() {
-        if keyboardTopConstraint?.constant != 0 {
-            keyboardTopConstraint?.constant = 0
-        }
+    /// 保持宿主与键盘内容均为固定高度，内容底对齐避免唤起时纵向拉伸
+    private func syncKeyboardHeight() {
         let target = SystemLikeKeyboardView.preferredHeight
         if heightConstraint?.constant != target {
             heightConstraint?.constant = target
         }
-        view.clipsToBounds = false
-        view.superview?.clipsToBounds = false
+        if keyboardHeightConstraint?.constant != target {
+            keyboardHeightConstraint?.constant = target
+        }
+        // 裁剪超出宿主的部分：动画过程中键盘以完整高度从底部滑入
+        view.clipsToBounds = true
     }
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
@@ -92,7 +92,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     private func setupKeyboard() {
         view.backgroundColor = .clear
-        view.clipsToBounds = false
+        // 唤起动画中宿主高度渐增，裁剪底对齐的完整键盘，避免键面被拉扁
+        view.clipsToBounds = true
         view.insetsLayoutMarginsFromSafeArea = false
         if #available(iOS 11.0, *) {
             viewRespectsSystemMinimumLayoutMargins = false
@@ -105,13 +106,16 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
         keyboardView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(keyboardView)
-        let top = keyboardView.topAnchor.constraint(equalTo: view.topAnchor)
-        keyboardTopConstraint = top
+        // 固定高度 + 底对齐：系统拉高宿主时键盘整块上滑，不随中间高度拉伸
+        let keyboardHeight = keyboardView.heightAnchor.constraint(
+            equalToConstant: SystemLikeKeyboardView.preferredHeight
+        )
+        keyboardHeightConstraint = keyboardHeight
         NSLayoutConstraint.activate([
             keyboardView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             keyboardView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            top,
-            keyboardView.bottomAnchor.constraint(equalTo: view.bottomAnchor)
+            keyboardView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            keyboardHeight
         ])
     }
 
