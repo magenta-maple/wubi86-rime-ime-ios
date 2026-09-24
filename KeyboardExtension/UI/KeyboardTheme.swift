@@ -15,9 +15,9 @@ struct KeyboardTheme {
     let expandPanelFill: UIColor
 
     static func current(style: UIUserInterfaceStyle) -> KeyboardTheme {
-        // 暗色下字母键与功能键底色对调：字母用灰、功能键用更深的系统底色
-        let letterFill: UIColor = style == .dark ? .systemGray3 : .systemBackground
-        let functionFill: UIColor = style == .dark ? .systemBackground : .systemGray3
+        // 暗色键面整体偏亮：字母键 systemGray2，功能键只比它深一档
+        let letterFill: UIColor = style == .dark ? .systemGray2 : .systemBackground
+        let functionFill: UIColor = style == .dark ? .systemGray3 : .systemGray3
         return KeyboardTheme(
             // 不设自定义底色，交给系统键盘背景
             background: .clear,

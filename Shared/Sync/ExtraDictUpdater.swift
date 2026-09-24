@@ -13,9 +13,12 @@ enum ExtraDictUpdater {
         return UserDictWriter.parseDocument(text).entryCount
     }
 
-    /// 将 API 词条按 category 分组，覆盖写入扩展词库并部署
-    static func applyOnlineItems(_ items: [WubiCloudAPI.ExtraWordItem]) throws -> (wordCount: Int, groupCount: Int) {
+    /// 将 API 词条按 category 分组，覆盖写入扩展词库并部署。added 为相对本地新增的「词+编码」数。
+    static func applyOnlineItems(_ items: [WubiCloudAPI.ExtraWordItem]) throws -> (added: Int, wordCount: Int, groupCount: Int) {
+        let previous = localKeys()
         let document = buildDocument(from: items)
+        let incoming = Set(document.allEntries.map { "\($0.text)\t\($0.code)" })
+        let added = incoming.subtracting(previous).count
         let yaml = serializeExtraYAML(document)
         try yaml.write(to: activeURL, atomically: true, encoding: .utf8)
         WubiCloudConfig.lastExtraPullAt = Date()
@@ -25,7 +28,13 @@ enum ExtraDictUpdater {
                 NSLocalizedDescriptionKey: "已写入扩展词库，但部署失败：\(msg)"
             ])
         }
-        return (document.entryCount, document.groups.count)
+        return (added, document.entryCount, document.groups.count)
+    }
+
+    // 拉取前本地扩展词库的「词+编码」，用于计算新增
+    private static func localKeys() -> Set<String> {
+        guard let text = try? String(contentsOf: activeURL, encoding: .utf8) else { return [] }
+        return Set(UserDictWriter.parseDocument(text).allEntries.map { "\($0.text)\t\($0.code)" })
     }
 
     /// 按 category_id 排序后按 category_name 切组（对齐桌面端）

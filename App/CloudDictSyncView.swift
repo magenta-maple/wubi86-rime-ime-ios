@@ -166,7 +166,7 @@ struct CloudDictSyncView: View {
             let items = try await WubiCloudAPI.pullExtraDict()
             let result = try ExtraDictUpdater.applyOnlineItems(items)
             extraIsError = false
-            extraMessage = "已更新扩展词库：\(result.wordCount) 条，\(result.groupCount) 组，并已部署"
+            extraMessage = "新增 \(result.added) 条，扩展词库共 \(result.wordCount) 条"
             refreshTick += 1
         } catch {
             extraIsError = true
