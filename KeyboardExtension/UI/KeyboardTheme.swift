@@ -15,11 +15,14 @@ struct KeyboardTheme {
     let expandPanelFill: UIColor
 
     static func current(style: UIUserInterfaceStyle) -> KeyboardTheme {
-        KeyboardTheme(
+        // 暗色下字母键与功能键底色对调：字母用灰、功能键用更深的系统底色
+        let letterFill: UIColor = style == .dark ? .systemGray3 : .systemBackground
+        let functionFill: UIColor = style == .dark ? .systemBackground : .systemGray3
+        return KeyboardTheme(
             // 不设自定义底色，交给系统键盘背景
             background: .clear,
-            keyFill: .systemBackground,
-            specialKeyFill: .systemGray3,
+            keyFill: letterFill,
+            specialKeyFill: functionFill,
             keyTitle: .label,
             // 从 App Group 读取可配置强调色
             accent: KeyboardPrefs.accentColor,
