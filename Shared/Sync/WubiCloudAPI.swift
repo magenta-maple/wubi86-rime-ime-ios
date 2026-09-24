@@ -78,7 +78,7 @@ enum WubiCloudAPI {
         let content: String?
     }
 
-    /// GET wubi/dict/pull?title=…；content 为 base64
+    /// GET wubi/dict/pull?title=…；content 为 YAML 原文
     /// 云端无备份时返回 nil
     static func pullDict(
         title: String = WubiCloudConfig.syncDictFileName,
@@ -105,12 +105,8 @@ enum WubiCloudAPI {
             }
             throw APIError.serverMessage(msg.isEmpty ? "拉取失败" : msg)
         }
-        guard let payload = envelope.data, let b64 = payload.content, !b64.isEmpty else {
+        guard let payload = envelope.data, let yaml = payload.content, !yaml.isEmpty else {
             return nil
-        }
-        guard let decoded = Data(base64Encoded: b64),
-              let yaml = String(data: decoded, encoding: .utf8) else {
-            throw APIError.decodeFailed
         }
         return (payload.title ?? title, yaml)
     }
@@ -133,10 +129,10 @@ enum WubiCloudAPI {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         applyAuth(userInfo, to: &request)
 
-        let b64 = Data(yaml.utf8).base64EncodedString()
+        // 原文上传，与云端 utf8mb4 存储一致
         let body: [String: Any] = [
             "title": title,
-            "content": b64,
+            "content": yaml,
             "contentSize": yaml.count,
             "wordCount": wordCount
         ]
