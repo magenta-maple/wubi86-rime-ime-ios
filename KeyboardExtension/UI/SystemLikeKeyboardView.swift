@@ -19,6 +19,7 @@ protocol SystemLikeKeyboardCandidateDelegate: AnyObject {
     func keyboardViewDidCancelAddWord(_ view: SystemLikeKeyboardView)
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView)
     func keyboardView(_ view: SystemLikeKeyboardView, didChangeAddWordEditingCode editingCode: Bool)
+    func keyboardViewDidFinishPickingHanzi(_ view: SystemLikeKeyboardView, text: String)
 }
 
 /// 仿系统三页键盘（字母 / 数字 / 符号）
@@ -57,6 +58,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     var isEditingAddWordCode: Bool { candidateBar.isEditingAddWordCode }
     var addWordCode: String { candidateBar.addWordCode }
     var addWordText: String { candidateBar.addWordText }
+    var isPickingRecentHanzi: Bool { candidateBar.isPickingRecentHanzi }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -205,6 +207,28 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
 
     func deleteAddWordBackward() {
         candidateBar.deleteAddWordBackward()
+    }
+
+    func setRecentHanziAvailable(_ available: Bool) {
+        candidateBar.setRecentHanziAvailable(available)
+    }
+
+    // 用最近上屏的汉字进入滑选，还不是普通造词
+    func beginPickingRecentHanzi(_ characters: [String]) {
+        hideExpandPanel()
+        candidateBar.beginPickingRecentHanzi(characters)
+    }
+
+    func endPickingRecentHanzi(resetTools: Bool = true) {
+        candidateBar.endPickingRecentHanzi(resetTools: resetTools)
+    }
+
+    func undoRecentHanziPick() {
+        candidateBar.undoRecentHanziPick()
+    }
+
+    func commitPickedHanzi() {
+        candidateBar.commitPickedHanzi()
     }
 
     func showExpandPanel(candidates: [String]) {
@@ -726,6 +750,10 @@ extension SystemLikeKeyboardView: CandidateBarViewDelegate {
 
     func candidateBar(_ bar: CandidateBarView, didChangeAddWordEditingCode editingCode: Bool) {
         candidateDelegate?.keyboardView(self, didChangeAddWordEditingCode: editingCode)
+    }
+
+    func candidateBarDidFinishPickingHanzi(_ bar: CandidateBarView, text: String) {
+        candidateDelegate?.keyboardViewDidFinishPickingHanzi(self, text: text)
     }
 }
 

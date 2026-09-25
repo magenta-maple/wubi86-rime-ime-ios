@@ -12,6 +12,8 @@ protocol CandidateBarViewDelegate: AnyObject {
     func candidateBarDidSaveAddWord(_ bar: CandidateBarView)
     /// 造词焦点在编码/词条间切换
     func candidateBar(_ bar: CandidateBarView, didChangeAddWordEditingCode editingCode: Bool)
+    // 从最近汉字里滑选结束：text 为空表示未选字，直接退出
+    func candidateBarDidFinishPickingHanzi(_ bar: CandidateBarView, text: String)
 }
 
 /// 首行候选格：外层满高热区；词条统一纵向居中；编码在文字对齐基础上左贴紧定位
@@ -20,8 +22,6 @@ private final class CandidateBarCell: UICollectionViewCell {
     static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
     static let codeFont = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
     static let horizontalPadding: CGFloat = 10
-    /// 不可见但可点的热区底色（避免 .clear 被当成无命中）
-    private static let hitFill = UIColor.white.withAlphaComponent(0.01)
     /// 调试：画出整格热区（装真机看完后关掉）
     static var showHitAreaDebug = false
 
@@ -29,24 +29,40 @@ private final class CandidateBarCell: UICollectionViewCell {
     private let codeLabel = UILabel()
     private let codeHitButton = UIButton(type: .custom)
     private let hitAreaDebugView = UIView()
+    /// 造词滑选的底色，盖在满高热区上，但不贴候选栏上下边
+    private let pickFillView = UIView()
     private var theme = KeyboardTheme.current(style: .light)
     private var debugIndex = 0
+    private var pickSelected = false
+    private var pickMode = false
+    private var textLeadingConstraint: NSLayoutConstraint!
+    private var textCenterXConstraint: NSLayoutConstraint!
     var onCodeTap: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        clipsToBounds = true
+        clipsToBounds = false
         isOpaque = false
-        contentView.clipsToBounds = true
+        contentView.clipsToBounds = false
         contentView.isOpaque = false
-        // 整格铺不可见底色，保证满高可点
-        backgroundColor = Self.hitFill
-        contentView.backgroundColor = Self.hitFill
+        layer.cornerRadius = 0
+        contentView.layer.cornerRadius = 0
+        // 整格铺满高热区底色；只涂 contentView，避免和 cell 叠两层把暗色衬得更亮
+        contentView.backgroundColor = hitFill()
+        backgroundColor = .clear
 
         // 外层整格 = 点击热区（铺满候选栏高度）
         hitAreaDebugView.isUserInteractionEnabled = false
         hitAreaDebugView.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(hitAreaDebugView)
+
+        // 滑选底色：热区仍是整格，这层只负责选中外观，上下至少留 5pt
+        pickFillView.isUserInteractionEnabled = false
+        pickFillView.isHidden = true
+        pickFillView.layer.cornerRadius = 8
+        pickFillView.layer.cornerCurve = .continuous
+        pickFillView.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(pickFillView)
 
         // 词条： intrinsic 最小包裹；所有格共用同一纵向中线
         textLabel.font = Self.candidateFont
@@ -79,13 +95,17 @@ private final class CandidateBarCell: UICollectionViewCell {
             hitAreaDebugView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             hitAreaDebugView.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
 
+            pickFillView.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 5),
+            pickFillView.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -5),
+            pickFillView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 2),
+            pickFillView.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -2),
+
             // 词条略偏下，与工具栏/编码区纵向对齐
             textLabel.centerYAnchor.constraint(
                 equalTo: contentView.centerYAnchor,
                 constant: candidateBarContentShift
             ),
-            textLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Self.horizontalPadding),
-            textLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -Self.horizontalPadding),
+            textLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -4),
 
             // 编码在文字对齐基础上再定位：左缘对齐词条，底边贴词条顶
             codeLabel.leadingAnchor.constraint(equalTo: textLabel.leadingAnchor),
@@ -97,6 +117,19 @@ private final class CandidateBarCell: UICollectionViewCell {
             codeHitButton.topAnchor.constraint(equalTo: codeLabel.topAnchor, constant: -2),
             codeHitButton.bottomAnchor.constraint(equalTo: codeLabel.bottomAnchor, constant: 2)
         ])
+        textLeadingConstraint = textLabel.leadingAnchor.constraint(
+            equalTo: contentView.leadingAnchor,
+            constant: Self.horizontalPadding
+        )
+        textCenterXConstraint = textLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor)
+        textLeadingConstraint.isActive = true
+        // 底色跟字走，高度让给上下 5pt，避免贴住候选栏
+        let pickCenterY = pickFillView.centerYAnchor.constraint(equalTo: textLabel.centerYAnchor)
+        let pickHeight = pickFillView.heightAnchor.constraint(equalToConstant: 32)
+        pickCenterY.priority = .defaultHigh
+        pickHeight.priority = .defaultHigh
+        pickCenterY.isActive = true
+        pickHeight.isActive = true
     }
 
     @available(*, unavailable)
@@ -126,13 +159,23 @@ private final class CandidateBarCell: UICollectionViewCell {
         max(12, ceil((text as NSString).size(withAttributes: [.font: candidateFont]).width))
     }
 
-    func configure(text: String, preeditCode: String?, theme: KeyboardTheme, index: Int, onCodeTap: (() -> Void)?) {
+    func configure(
+        text: String,
+        preeditCode: String?,
+        theme: KeyboardTheme,
+        index: Int,
+        pickSelected: Bool = false,
+        centered: Bool = false,
+        onCodeTap: (() -> Void)?
+    ) {
         self.theme = theme
         self.debugIndex = index
+        self.pickSelected = pickSelected
         self.onCodeTap = onCodeTap
         textLabel.text = text
         textLabel.textColor = theme.keyTitle
         codeLabel.textColor = theme.keyTitle.withAlphaComponent(0.5)
+        setPickCentered(centered)
 
         let show = !(preeditCode ?? "").isEmpty
         codeLabel.text = preeditCode
@@ -158,20 +201,61 @@ private final class CandidateBarCell: UICollectionViewCell {
         hitAreaDebugView.layer.cornerRadius = 4
     }
 
+    // 真机键盘宿主会丢掉 alpha 为 0 的像素，整格 .clear 时点词旁边等于没点到。
+    // 亮色用白、暗色用黑，各 1% 透明度，直角铺满，避免暗色下发白的圆角色块。
+    private func hitFill() -> UIColor {
+        if traitCollection.userInterfaceStyle == .dark {
+            return UIColor.black.withAlphaComponent(0.01)
+        }
+        return UIColor.white.withAlphaComponent(0.01)
+    }
+
+    // 滑选中的字：强调色底，和未选字区分开
+    func setPickSelected(_ on: Bool) {
+        guard pickSelected != on else { return }
+        pickSelected = on
+        applyHighlight(isHighlighted || isSelected)
+    }
+
+    // 选字条里单字居中，方便手指滑过
+    func setPickCentered(_ on: Bool) {
+        pickMode = on
+        textLabel.textAlignment = on ? .center : .left
+        textCenterXConstraint.isActive = on
+        textLeadingConstraint.isActive = !on
+        if !on {
+            pickFillView.isHidden = true
+        }
+    }
+
     private func applyHighlight(_ on: Bool) {
+        layer.cornerRadius = 0
+        backgroundColor = .clear
+        contentView.layer.cornerRadius = 0
+        // 滑选时热区仍铺满整格，选中色只画在内嵌底上
+        if pickMode {
+            contentView.backgroundColor = hitFill()
+            pickFillView.isHidden = !pickSelected
+            pickFillView.backgroundColor = theme.accent
+            textLabel.textColor = pickSelected ? .white : theme.keyTitle
+            return
+        }
+        pickFillView.isHidden = true
+        textLabel.textColor = theme.keyTitle
         if Self.showHitAreaDebug {
             // 调试态保留热区底色，高亮时加深描边
             hitAreaDebugView.layer.borderWidth = on ? 2.5 : 1
             hitAreaDebugView.layer.borderColor = (on ? UIColor.systemRed : UIColor.systemRed.withAlphaComponent(0.85)).cgColor
-            backgroundColor = Self.hitFill
-            contentView.backgroundColor = Self.hitFill
+            contentView.backgroundColor = hitFill()
         } else {
-            let fill = on ? theme.specialKeyFill.withAlphaComponent(0.35) : Self.hitFill
-            backgroundColor = fill
-            contentView.backgroundColor = fill
+            contentView.backgroundColor = on ? theme.specialKeyFill.withAlphaComponent(0.35) : hitFill()
         }
-        contentView.layer.cornerRadius = 6
-        layer.cornerRadius = 6
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        guard traitCollection.userInterfaceStyle != previousTraitCollection?.userInterfaceStyle else { return }
+        applyHighlight(isHighlighted || isSelected)
     }
 
     override var isHighlighted: Bool {
@@ -185,9 +269,14 @@ private final class CandidateBarCell: UICollectionViewCell {
     override func prepareForReuse() {
         super.prepareForReuse()
         onCodeTap = nil
+        pickSelected = false
+        pickMode = false
+        pickFillView.isHidden = true
+        setPickCentered(false)
         codeLabel.text = nil
         codeLabel.isHidden = true
         codeHitButton.isHidden = true
+        textLabel.textColor = theme.keyTitle
         applyHighlight(false)
     }
 
@@ -212,7 +301,7 @@ private final class ToolDividerView: UIView {
 }
 
 /// 候选栏：收起时左侧可横滑满高候选；展开时首行固定一屏 + 下方面板；编码紧贴首词
-final class CandidateBarView: UIView {
+final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     /// 与 CandidateBarCell.showHitAreaDebug 同步，画出候选区外框
     static var showHitAreaDebug = false
 
@@ -234,6 +323,7 @@ final class CandidateBarView: UIView {
     private let addButton = UIButton(type: .system)
     private let cancelAddButton = UIButton(type: .system)
     private let saveAddButton = UIButton(type: .system)
+    private let finishPickButton = UIButton(type: .system)
     private let dividerExpandAdd = ToolDividerView()
     private let dividerCancelSave = ToolDividerView()
     private let separator = UIView()
@@ -251,6 +341,22 @@ final class CandidateBarView: UIView {
     private(set) var addWordText = ""
     /// 造词时焦点：点选编码可改码，点选词条继续组词
     private(set) var isEditingAddWordCode = false
+    /// 从最近汉字滑选造词，还没进入编码/词条编辑
+    private(set) var isPickingRecentHanzi = false
+    /// 没有编码时，记录里是否已有汉字（决定造词是否可点）
+    private var recentHanziAvailable = false
+    private var recentPickChars: [String] = []
+    /// 滑选顺序；组词时按从左到右排
+    private var pickedIndices: [Int] = []
+    private var pickTouchStart: CGPoint = .zero
+    private var pickAnchorIndex: Int?
+    private var lastDragIndex: Int?
+    private var pickDragMoved = false
+    private var pickItemWidth: CGFloat = 36
+    private var pickNeedsInitialScroll = false
+    private var pickGesture: UILongPressGestureRecognizer!
+    private var pickEdgeDelta: CGFloat = 0
+    private var pickEdgeTimer: Timer?
 
     private var containerLeadingNormal: NSLayoutConstraint!
     private var containerLeadingAddWord: NSLayoutConstraint!
@@ -357,7 +463,12 @@ final class CandidateBarView: UIView {
         saveAddButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
         saveAddButton.isHidden = true
 
-        for b in [expandButton, addButton, cancelAddButton, saveAddButton] {
+        configureToolButton(finishPickButton)
+        finishPickButton.setTitle("完成选字", for: .normal)
+        finishPickButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        finishPickButton.isHidden = true
+
+        for b in [expandButton, addButton, cancelAddButton, saveAddButton, finishPickButton] {
             b.addTarget(self, action: #selector(buttonTapped(_:)), for: .touchUpInside)
         }
 
@@ -369,7 +480,17 @@ final class CandidateBarView: UIView {
         toolStack.addArrangedSubview(cancelAddButton)
         toolStack.addArrangedSubview(dividerCancelSave)
         toolStack.addArrangedSubview(saveAddButton)
+        toolStack.addArrangedSubview(finishPickButton)
         dividerCancelSave.isHidden = true
+
+        // 选字：按下后滑动经过的字都算选中；轻点切换单个字
+        pickGesture = UILongPressGestureRecognizer(target: self, action: #selector(pickPanned(_:)))
+        pickGesture.minimumPressDuration = 0
+        // 允许手指立刻滑走，不要因为移动超过默认 10pt 而失败
+        pickGesture.allowableMovement = 1000
+        pickGesture.cancelsTouchesInView = true
+        pickGesture.delegate = self
+        collectionView.addGestureRecognizer(pickGesture)
 
         candidatesContainer.clipsToBounds = true
         candidatesContainer.translatesAutoresizingMaskIntoConstraints = false
@@ -449,6 +570,7 @@ final class CandidateBarView: UIView {
             addButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             cancelAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             saveAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
+            finishPickButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
 
             addWordStatusStack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
             addWordStatusStack.centerYAnchor.constraint(equalTo: centerYAnchor, constant: candidateBarContentShift),
@@ -497,6 +619,8 @@ final class CandidateBarView: UIView {
             layout.invalidateLayout()
         }
         refreshFittingCount()
+        updatePickItemWidth()
+        scrollPickToNewestIfNeeded()
         if lastCandidates.isEmpty, !lastPreedit.isEmpty, !loneCodeLabel.isHidden {
             refreshCodeDisplay()
         }
@@ -511,7 +635,7 @@ final class CandidateBarView: UIView {
     private func refreshCandidatesAreaVisibility() {
         englishHintLabel.textColor = theme.keyTitle.withAlphaComponent(0.32)
 
-        if isAddWordMode {
+        if isAddWordMode || isPickingRecentHanzi {
             englishHintLabel.isHidden = true
             candidatesContainer.isHidden = false
             return
@@ -537,7 +661,7 @@ final class CandidateBarView: UIView {
         let hairline = theme.keyTitle.withAlphaComponent(0.18)
         [dividerExpandAdd, dividerCancelSave].forEach { $0.backgroundColor = hairline }
         let tint = theme.keyTitle
-        [expandButton, addButton, cancelAddButton, saveAddButton].forEach { $0.tintColor = tint }
+        [expandButton, addButton, cancelAddButton, saveAddButton, finishPickButton].forEach { $0.tintColor = tint }
     }
 
     func apply(theme: KeyboardTheme) {
@@ -549,6 +673,9 @@ final class CandidateBarView: UIView {
         addWordTextLabel.textColor = theme.keyTitle
         if isAddWordMode {
             refreshAddWordStatus()
+        }
+        if isPickingRecentHanzi {
+            collectionView.reloadData()
         }
         separator.backgroundColor = theme.separator
         loneCodeLabel.textColor = theme.keyTitle
@@ -601,7 +728,7 @@ final class CandidateBarView: UIView {
         refreshCandidatesAreaVisibility()
 
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
-            self.setToolMode(addWord: true, animated: false)
+            self.applyToolMode(.addWord)
             self.addWordStatusStack.alpha = 1
             self.layoutIfNeeded()
         }
@@ -618,7 +745,7 @@ final class CandidateBarView: UIView {
 
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
             self.addWordStatusStack.alpha = 0
-            self.setToolMode(addWord: false, animated: false)
+            self.applyToolMode(.normal)
             self.layoutIfNeeded()
         } completion: { _ in
             self.addWordStatusStack.isHidden = true
@@ -636,16 +763,22 @@ final class CandidateBarView: UIView {
         delegate?.candidateBar(self, didChangeAddWordEditingCode: editingCode)
     }
 
-    private func setToolMode(addWord: Bool, animated: Bool) {
-        let showNormal = !addWord
-        expandButton.isHidden = !showNormal
-        dividerExpandAdd.isHidden = !showNormal
-        addButton.isHidden = !showNormal
+    private enum CandidateToolMode {
+        case normal
+        case addWord
+        case pickHanzi
+    }
 
-        cancelAddButton.isHidden = showNormal
-        dividerCancelSave.isHidden = showNormal
-        saveAddButton.isHidden = showNormal
-        if !animated { return }
+    // 右侧工具：平时是展开|造词，造词中是取消|保存，滑选时只留完成选字
+    private func applyToolMode(_ mode: CandidateToolMode) {
+        expandButton.isHidden = mode != .normal
+        dividerExpandAdd.isHidden = mode != .normal
+        addButton.isHidden = mode != .normal
+
+        cancelAddButton.isHidden = mode != .addWord
+        dividerCancelSave.isHidden = mode != .addWord
+        saveAddButton.isHidden = mode != .addWord
+        finishPickButton.isHidden = mode != .pickHanzi
     }
 
     func appendAddWordText(_ text: String) {
@@ -772,12 +905,26 @@ final class CandidateBarView: UIView {
         saveAddButton.alpha = ok ? 1 : 0.4
     }
 
+    // 无编码时，最近汉字记录非空也可以点造词
+    func setRecentHanziAvailable(_ available: Bool) {
+        recentHanziAvailable = available
+        refreshAddButtonAvailability()
+    }
+
     func update(preedit: String, candidates: [String]) {
         let preeditChanged = preedit != lastPreedit
         let candidatesChanged = candidates != lastCandidates
-        guard preeditChanged || candidatesChanged || isAddWordMode else { return }
+        guard preeditChanged || candidatesChanged || isAddWordMode else {
+            refreshAddButtonAvailability()
+            return
+        }
         lastPreedit = preedit
         lastCandidates = candidates
+        // 滑选界面自己画最近汉字，不让编码候选盖掉
+        if isPickingRecentHanzi {
+            refreshAddButtonAvailability()
+            return
+        }
 
         UIView.performWithoutAnimation {
             CATransaction.begin()
@@ -803,7 +950,7 @@ final class CandidateBarView: UIView {
                 if candidates.isEmpty {
                     updateExpandAvailability(overflow: false)
                 }
-                addButton.alpha = !preedit.isEmpty ? 1 : 0.45
+                refreshAddButtonAvailability()
             }
 
             layoutIfNeeded()
@@ -824,11 +971,22 @@ final class CandidateBarView: UIView {
 
     /// 栏内实际展示的候选：展开时仅一屏能放下的，收起时全部（可横滑）
     private var barDisplayedCandidates: [String] {
+        if isPickingRecentHanzi {
+            return recentPickChars
+        }
         let available = candidatesContainer.bounds.width
         if isExpanded, available > 1 {
             return Self.fittingCandidates(lastCandidates, inWidth: available)
         }
         return lastCandidates
+    }
+
+    // 有编码，或已经记下汉字时，造词可点
+    private func refreshAddButtonAvailability() {
+        guard !isAddWordMode, !isPickingRecentHanzi else { return }
+        let can = !lastPreedit.isEmpty || recentHanziAvailable
+        addButton.isEnabled = can
+        addButton.alpha = can ? 1 : 0.45
     }
 
     private func refreshCodeDisplay() {
@@ -878,6 +1036,12 @@ final class CandidateBarView: UIView {
     private func refreshFittingCount() {
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
+        if isPickingRecentHanzi {
+            // 滑选自己处理贴边滚动，不用列表的横滑抢走手势
+            collectionView.isScrollEnabled = false
+            collectionView.alwaysBounceHorizontal = false
+            return
+        }
         if lastCandidates.isEmpty {
             visibleCount = 0
             collectionView.isScrollEnabled = false
@@ -902,7 +1066,7 @@ final class CandidateBarView: UIView {
 
     // 仅当栏内放不下全部候选（或已展开可收起）时激活展开按钮
     private func updateExpandAvailability(overflow: Bool) {
-        guard !isAddWordMode else { return }
+        guard !isAddWordMode, !isPickingRecentHanzi else { return }
         let enabled = isExpanded || overflow
         expandButton.isEnabled = enabled
         expandButton.alpha = enabled ? 1 : 0.35
@@ -923,7 +1087,7 @@ final class CandidateBarView: UIView {
     }
 
     @objc private func codeTapped() {
-        guard !isAddWordMode else { return }
+        guard !isAddWordMode, !isPickingRecentHanzi else { return }
         delegate?.candidateBarDidTapCode(self)
     }
 
@@ -936,7 +1100,265 @@ final class CandidateBarView: UIView {
             delegate?.candidateBarDidCancelAddWord(self)
         } else if sender === saveAddButton {
             delegate?.candidateBarDidSaveAddWord(self)
+        } else if sender === finishPickButton {
+            delegate?.candidateBarDidFinishPickingHanzi(self, text: pickedRecentHanziText)
         }
+    }
+
+    // 进入滑选：把最近汉字铺到候选上，右侧只留「完成选字」
+    func beginPickingRecentHanzi(_ characters: [String]) {
+        let chars = Array(characters.suffix(10)).filter { !$0.isEmpty }
+        guard !chars.isEmpty else { return }
+        isPickingRecentHanzi = true
+        recentPickChars = chars
+        pickedIndices = []
+        pickAnchorIndex = nil
+        lastDragIndex = nil
+        pickDragMoved = false
+        pickNeedsInitialScroll = false
+        displayedPreeditCode = nil
+        candidatesContainer.isHidden = false
+        englishHintLabel.isHidden = true
+        loneCodeLabel.isHidden = true
+        collectionView.isHidden = false
+        applyToolMode(.pickHanzi)
+        refreshPickSelectionAppearance()
+        if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+            layout.minimumLineSpacing = 0
+        }
+        setNeedsLayout()
+        layoutIfNeeded()
+        updatePickItemWidth()
+        reloadCandidates(resetOffset: false)
+        pickNeedsInitialScroll = true
+        scrollPickToNewestIfNeeded()
+    }
+
+    // 退出滑选。resetTools 为 false 时留给紧接着的普通造词界面切换工具栏
+    func endPickingRecentHanzi(resetTools: Bool = true) {
+        guard isPickingRecentHanzi else { return }
+        isPickingRecentHanzi = false
+        recentPickChars = []
+        pickedIndices = []
+        pickAnchorIndex = nil
+        lastDragIndex = nil
+        pickDragMoved = false
+        pickNeedsInitialScroll = false
+        stopPickEdgeScroll()
+        if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+            layout.minimumLineSpacing = 4
+        }
+        if resetTools {
+            applyToolMode(.normal)
+        }
+        reloadCandidates(resetOffset: true)
+        refreshCodeDisplay()
+        refreshCandidatesAreaVisibility()
+        refreshAddButtonAvailability()
+    }
+
+    // 回车或点「完成选字」都走这里
+    func commitPickedHanzi() {
+        delegate?.candidateBarDidFinishPickingHanzi(self, text: pickedRecentHanziText)
+    }
+
+    // 回删：撤销最后滑到的那个字
+    func undoRecentHanziPick() {
+        guard isPickingRecentHanzi, !pickedIndices.isEmpty else { return }
+        pickedIndices.removeLast()
+        refreshPickSelectionAppearance()
+    }
+
+    private var pickedRecentHanziText: String {
+        pickedIndices.sorted().compactMap { index in
+            recentPickChars.indices.contains(index) ? recentPickChars[index] : nil
+        }.joined()
+    }
+
+    // 尽量一屏放下最近的字；太窄时保持可辨宽度，靠边再滚
+    private func updatePickItemWidth() {
+        guard isPickingRecentHanzi, !recentPickChars.isEmpty else { return }
+        let available = candidatesContainer.bounds.width
+        guard available > 1 else { return }
+        let count = CGFloat(recentPickChars.count)
+        let fit = available / count
+        let natural = CandidateBarCell.preferredWidth(for: "字")
+        // 26pt 以上就能看清单字；能放下就均分铺满，省掉横滑
+        let resolved: CGFloat = fit >= 26 ? min(natural, floor(fit)) : natural
+        guard abs(pickItemWidth - resolved) > 0.5 else { return }
+        pickItemWidth = resolved
+        collectionView.collectionViewLayout.invalidateLayout()
+    }
+
+    // 刚进入时把最近的字露在右侧；内容尺寸未就绪就等下一帧
+    private func scrollPickToNewestIfNeeded() {
+        guard pickNeedsInitialScroll, isPickingRecentHanzi, collectionView.bounds.width > 1 else { return }
+        collectionView.layoutIfNeeded()
+        guard collectionView.contentSize.width > 1 else { return }
+        pickNeedsInitialScroll = false
+        let maxOffset = collectionView.contentSize.width - collectionView.bounds.width
+        let x = maxOffset > 1 ? maxOffset : 0
+        collectionView.setContentOffset(CGPoint(x: x, y: 0), animated: false)
+    }
+
+    private func refreshPickSelectionAppearance() {
+        let selected = Set(pickedIndices)
+        for cell in collectionView.visibleCells {
+            guard let indexPath = collectionView.indexPath(for: cell),
+                  let candidate = cell as? CandidateBarCell else { continue }
+            candidate.setPickSelected(selected.contains(indexPath.item))
+        }
+        let hasSelection = !pickedIndices.isEmpty
+        finishPickButton.alpha = hasSelection ? 1 : 0.45
+    }
+
+    private func addPickedIndex(_ index: Int) {
+        guard recentPickChars.indices.contains(index), !pickedIndices.contains(index) else { return }
+        pickedIndices.append(index)
+        refreshPickSelectionAppearance()
+    }
+
+    // 手指快速滑过时补上中间跳过的字，一次滑动得到连续一段
+    private func extendPickedDrag(to index: Int) {
+        guard recentPickChars.indices.contains(index) else { return }
+        let start = lastDragIndex ?? index
+        if start == index {
+            addPickedIndex(index)
+            lastDragIndex = index
+            return
+        }
+        let step = index > start ? 1 : -1
+        var cursor = start
+        while true {
+            addPickedIndex(cursor)
+            if cursor == index { break }
+            cursor += step
+        }
+        lastDragIndex = index
+    }
+
+    private func togglePickedIndex(_ index: Int) {
+        guard recentPickChars.indices.contains(index) else { return }
+        if let pos = pickedIndices.firstIndex(of: index) {
+            pickedIndices.remove(at: pos)
+        } else {
+            pickedIndices.append(index)
+        }
+        refreshPickSelectionAppearance()
+    }
+
+    private func indexForPick(at point: CGPoint) -> Int? {
+        if let indexPath = collectionView.indexPathForItem(at: point) {
+            return indexPath.item
+        }
+        var best: (index: Int, distance: CGFloat)?
+        let contentX = point.x + collectionView.contentOffset.x
+        for cell in collectionView.visibleCells {
+            guard let indexPath = collectionView.indexPath(for: cell) else { continue }
+            // cell.center 在内容坐标系里，手指点是可视区域坐标
+            let distance = abs(cell.center.x - contentX)
+            if best == nil || distance < best!.distance {
+                best = (indexPath.item, distance)
+            }
+        }
+        return best?.index
+    }
+
+    // 只有滑选时才吃掉候选区的触摸，平时仍要点候选上屏
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === pickGesture {
+            return isPickingRecentHanzi
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+
+    @objc private func pickPanned(_ gesture: UILongPressGestureRecognizer) {
+        guard isPickingRecentHanzi else { return }
+        let point = gesture.location(in: collectionView)
+        switch gesture.state {
+        case .began:
+            pickTouchStart = point
+            pickAnchorIndex = indexForPick(at: point)
+            lastDragIndex = nil
+            pickDragMoved = false
+        case .changed:
+            let moved = hypot(point.x - pickTouchStart.x, point.y - pickTouchStart.y) > 8
+            guard moved, pickAnchorIndex != nil else { return }
+            if !pickDragMoved {
+                pickDragMoved = true
+                if let anchor = pickAnchorIndex {
+                    lastDragIndex = anchor
+                    addPickedIndex(anchor)
+                }
+            }
+            updatePickEdgeScroll(at: point)
+            if let index = indexForPick(at: point) {
+                extendPickedDrag(to: index)
+            }
+        case .ended:
+            if !pickDragMoved, let index = indexForPick(at: point) ?? pickAnchorIndex {
+                togglePickedIndex(index)
+            }
+            finishPickGesture()
+        case .cancelled, .failed:
+            finishPickGesture()
+        default:
+            break
+        }
+    }
+
+    private func finishPickGesture() {
+        pickAnchorIndex = nil
+        lastDragIndex = nil
+        pickDragMoved = false
+        stopPickEdgeScroll()
+    }
+
+    private func updatePickEdgeScroll(at point: CGPoint) {
+        let edge: CGFloat = 28
+        let width = collectionView.bounds.width
+        var delta: CGFloat = 0
+        if point.x < edge {
+            delta = -5
+        } else if point.x > width - edge {
+            delta = 5
+        }
+        guard delta != 0 else {
+            stopPickEdgeScroll()
+            return
+        }
+        pickEdgeDelta = delta
+        guard pickEdgeTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] timer in
+            guard let self else {
+                timer.invalidate()
+                return
+            }
+            self.stepPickEdgeScroll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pickEdgeTimer = timer
+    }
+
+    private func stepPickEdgeScroll() {
+        guard isPickingRecentHanzi, pickEdgeDelta != 0, pickGesture.state == .changed else {
+            stopPickEdgeScroll()
+            return
+        }
+        let maxOffset = max(0, collectionView.contentSize.width - collectionView.bounds.width)
+        guard maxOffset > 1 else { return }
+        let next = min(max(0, collectionView.contentOffset.x + pickEdgeDelta), maxOffset)
+        collectionView.contentOffset.x = next
+        let point = pickGesture.location(in: collectionView)
+        if let index = indexForPick(at: point) {
+            extendPickedDrag(to: index)
+        }
+    }
+
+    private func stopPickEdgeScroll() {
+        pickEdgeDelta = 0
+        pickEdgeTimer?.invalidate()
+        pickEdgeTimer = nil
     }
 }
 
@@ -952,14 +1374,17 @@ extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegate
         ) as! CandidateBarCell
         let items = barDisplayedCandidates
         let text = items[indexPath.item]
-        let code = indexPath.item == 0 ? displayedPreeditCode : nil
+        let picking = isPickingRecentHanzi
+        let code = (!picking && indexPath.item == 0) ? displayedPreeditCode : nil
         cell.configure(
             text: text,
             preeditCode: code,
             theme: theme,
             index: indexPath.item,
+            pickSelected: picking && pickedIndices.contains(indexPath.item),
+            centered: picking,
             onCodeTap: code == nil ? nil : { [weak self] in
-                guard let self else { return }
+                guard let self, !self.isPickingRecentHanzi else { return }
                 self.delegate?.candidateBarDidTapCode(self)
             }
         )
@@ -968,6 +1393,8 @@ extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegate
 
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
         collectionView.deselectItem(at: indexPath, animated: false)
+        // 滑选的点按在长按手势里处理，避免和滑动结束叠成两次
+        if isPickingRecentHanzi { return }
         // 栏内下标与全局下标一致（展开时仅为前缀一屏）
         delegate?.candidateBar(self, didSelect: indexPath.item)
     }
@@ -980,6 +1407,7 @@ extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegate
         let text = barDisplayedCandidates[indexPath.item]
         // 高度必须等于候选区全高，整格都是点击热区
         let height = max(collectionView.bounds.height, 52)
-        return CGSize(width: CandidateBarCell.preferredWidth(for: text), height: height)
+        let width = isPickingRecentHanzi ? pickItemWidth : CandidateBarCell.preferredWidth(for: text)
+        return CGSize(width: width, height: height)
     }
 }

@@ -46,6 +46,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         keyboardView.updateReturnKey(textProxy.returnKeyTitle)
         keyboardView.applyTraitCollection(traitCollection)
         startEngineIfNeeded()
+        keyboardView.setRecentHanziAvailable(!RecentHanziStore.characters.isEmpty)
         refreshCandidates()
         // 切换输入法后系统会重布高度，下一帧再校准固定高度
         DispatchQueue.main.async { [weak self] in
@@ -220,8 +221,17 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             }
             keyboardView.appendAddWordText(text)
         } else {
-            textProxy.insertText(text)
+            insertIntoHost(text)
         }
+    }
+
+    // 上屏到宿主，并把其中的汉字记入最近 10 字
+    private func insertIntoHost(_ text: String) {
+        RecentHanziStore.append(text: text)
+        if !RecentHanziStore.characters.isEmpty {
+            keyboardView.setRecentHanziAvailable(true)
+        }
+        textProxy.insertText(text)
     }
 
     /// 上屏：造词模式写入词条缓冲区，否则写入宿主
@@ -281,6 +291,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     func keyboardView(_ view: SystemLikeKeyboardView, didMoveCursorBy offset: Int) {
+        if keyboardView.isPickingRecentHanzi { return }
         // 有未上屏编码时先清空，再移光标
         if engineStarted, let snap = engine.snapshot(), snap.isComposing {
             engine.clearComposition()
@@ -291,6 +302,10 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handle(key: KeyAction) {
+        if keyboardView.isPickingRecentHanzi {
+            handleKeyWhilePickingHanzi(key)
+            return
+        }
         switch key {
         case .character(let text):
             handleCharacter(text)
@@ -309,6 +324,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         case .switchToSymbols:
             keyboardView.setPage(.symbols)
         case .toggleLanguage:
+            if keyboardView.isPickingRecentHanzi {
+                keyboardView.endPickingRecentHanzi()
+            }
             if keyboardView.isAddWordMode {
                 keyboardView.endAddWord()
             }
@@ -334,7 +352,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             if keyboardView.isAddWordMode {
                 keyboardView.appendAddWordText(text)
             } else {
-                textProxy.insertText(text)
+                insertIntoHost(text)
             }
             return
         }
@@ -363,7 +381,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             if keyboardView.isAddWordMode {
                 keyboardView.appendAddWordText(upper)
             } else {
-                textProxy.insertText(upper)
+                insertIntoHost(upper)
             }
             return
         }
@@ -372,7 +390,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             if keyboardView.isAddWordMode {
                 keyboardView.appendAddWordText(text)
             } else {
-                textProxy.insertText(text)
+                insertIntoHost(text)
             }
             return
         }
@@ -391,7 +409,25 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if keyboardView.isAddWordMode {
             keyboardView.appendAddWordText(text)
         } else {
-            textProxy.insertText(text)
+            insertIntoHost(text)
+        }
+    }
+
+    // 滑选时只处理完成、撤销和退出，避免误把字打进宿主
+    private func handleKeyWhilePickingHanzi(_ key: KeyAction) {
+        switch key {
+        case .delete:
+            keyboardView.undoRecentHanziPick()
+        case .returnKey:
+            keyboardView.commitPickedHanzi()
+        case .toggleLanguage:
+            keyboardView.endPickingRecentHanzi()
+            keyboardView.toggleLanguage()
+            refreshCandidates()
+        case .dismiss:
+            dismissKeyboard()
+        default:
+            break
         }
     }
 
@@ -411,7 +447,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             if keyboardView.isAddWordMode {
                 keyboardView.appendAddWordText(" ")
             } else {
-                textProxy.insertText(" ")
+                insertIntoHost(" ")
             }
             return
         }
@@ -426,7 +462,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         } else if keyboardView.isAddWordMode {
             keyboardView.appendAddWordText(" ")
         } else {
-            textProxy.insertText(" ")
+            insertIntoHost(" ")
         }
     }
 
@@ -437,11 +473,15 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             // 回车保存造词
             saveAddWordIfPossible()
         } else {
-            textProxy.insertText("\n")
+            insertIntoHost("\n")
         }
     }
 
     private func handleDelete() {
+        if keyboardView.isPickingRecentHanzi {
+            keyboardView.undoRecentHanziPick()
+            return
+        }
         // 改编码时 ⌫ 删编码字符
         if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
             clearCompositionIfNeeded()
@@ -498,7 +538,14 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
 
     func keyboardViewDidTapAddWord(_ view: SystemLikeKeyboardView) {
         feedback.tap()
-        startAddWordFromCurrentContext()
+        // 有编码仍走原来的造词；没编码但记过汉字时，先滑选再造词
+        if !lastPreedit.isEmpty {
+            startAddWordFromCurrentContext()
+            return
+        }
+        let chars = RecentHanziStore.characters.map { String($0) }
+        guard !chars.isEmpty else { return }
+        keyboardView.beginPickingRecentHanzi(chars)
     }
 
     /// 用当前编码进造词；有首候选则作词条初值
@@ -514,6 +561,19 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         engine.clearComposition()
         refreshCandidates()
         keyboardView.beginAddWord(code: code, text: initialWord)
+    }
+
+    func keyboardViewDidFinishPickingHanzi(_ view: SystemLikeKeyboardView, text: String) {
+        feedback.tap()
+        let word = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !word.isEmpty else {
+            keyboardView.endPickingRecentHanzi()
+            refreshCandidates()
+            return
+        }
+        keyboardView.endPickingRecentHanzi(resetTools: false)
+        let code = WubiDictEncoder.encode(word: word)
+        keyboardView.beginAddWord(code: code, text: word)
     }
 
     func keyboardViewDidCancelAddWord(_ view: SystemLikeKeyboardView) {
@@ -557,5 +617,36 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
             keyboardView.endAddWord()
             refreshCandidates()
         }
+    }
+}
+
+// 最近上屏的汉字，最多 10 个，供无编码时滑选造词
+enum RecentHanziStore {
+    static let capacity = 10
+    private static let key = "keyboard.recentHanzi"
+
+    private static var defaults: UserDefaults {
+        UserDefaults(suiteName: AppGroupPaths.appGroupId) ?? .standard
+    }
+
+    static var characters: [Character] {
+        let stored = defaults.string(forKey: key) ?? ""
+        return Array(stored.filter(WubiDictEncoder.isChineseHanzi).suffix(capacity))
+    }
+
+    // 按上屏顺序追加，只留最后 10 个汉字
+    static func append(text: String) {
+        guard !text.isEmpty else { return }
+        var chars = characters
+        var changed = false
+        for ch in text where WubiDictEncoder.isChineseHanzi(ch) {
+            chars.append(ch)
+            changed = true
+        }
+        guard changed else { return }
+        if chars.count > capacity {
+            chars.removeFirst(chars.count - capacity)
+        }
+        defaults.set(String(chars), forKey: key)
     }
 }
