@@ -361,6 +361,8 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private var containerLeadingNormal: NSLayoutConstraint!
     private var containerLeadingAddWord: NSLayoutConstraint!
     private var loneCodeWidth: NSLayoutConstraint!
+    // 工具胶囊用固定宽度，避免被左侧候选字挤成 0
+    private var toolCapsuleWidth: NSLayoutConstraint!
 
     override init(frame: CGRect) {
         let layout = UICollectionViewFlowLayout()
@@ -501,6 +503,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
 
         // 横向列表：cell 高度 = 候选区全高，整格可点
         collectionView.backgroundColor = .clear
+        collectionView.clipsToBounds = true
         collectionView.showsHorizontalScrollIndicator = false
         collectionView.showsVerticalScrollIndicator = false
         collectionView.alwaysBounceHorizontal = true
@@ -542,6 +545,12 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private func configureToolButton(_ button: UIButton) {
         button.translatesAutoresizingMaskIntoConstraints = false
         button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
+        button.titleLabel?.lineBreakMode = .byClipping
+        button.titleLabel?.numberOfLines = 1
+        // 标题本身也不许被压没
+        button.titleLabel?.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.setContentCompressionResistancePriority(.required, for: .horizontal)
+        button.setContentHuggingPriority(.required, for: .horizontal)
     }
 
     private func setupConstraints() {
@@ -552,6 +561,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             equalTo: addWordStatusStack.trailingAnchor, constant: 6
         )
         containerLeadingAddWord.isActive = false
+        // 按当前可见按钮量宽，切换模式时再改
+        toolCapsuleWidth = toolCapsule.widthAnchor.constraint(equalToConstant: measuredToolCapsuleWidth())
+        toolCapsuleWidth.priority = .required
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 52),
@@ -559,13 +571,20 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             toolCapsule.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
             toolCapsule.centerYAnchor.constraint(equalTo: centerYAnchor, constant: candidateBarContentShift),
             toolCapsule.heightAnchor.constraint(equalToConstant: 30),
+            toolCapsuleWidth,
 
             toolStack.topAnchor.constraint(equalTo: toolCapsule.topAnchor),
             toolStack.bottomAnchor.constraint(equalTo: toolCapsule.bottomAnchor),
             toolStack.leadingAnchor.constraint(equalTo: toolCapsule.leadingAnchor, constant: 2),
             toolStack.trailingAnchor.constraint(equalTo: toolCapsule.trailingAnchor, constant: -2),
 
-            expandButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 32),
+            // 优先级低于隐藏时 stack 的折叠约束，避免和「完成选字」抢宽度
+            {
+                let expandMin = expandButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 32)
+                // 低于 stack 隐藏子视图时的折叠约束，避免把「完成选字」挤没
+                expandMin.priority = UILayoutPriority(999)
+                return expandMin
+            }(),
             expandButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             addButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             cancelAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
@@ -612,6 +631,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // 候选列表后加入，滑选时字可能画到按钮上，每帧把工具栏抬到最前
+        bringSubviewToFront(toolCapsule)
+        bringSubviewToFront(separator)
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
         // 高度变化时刷新 cell 尺寸，保证撑满候选区
@@ -727,8 +749,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         refreshCodeDisplay()
         refreshCandidatesAreaVisibility()
 
+        // 先切工具栏再做透明度动画，避免 isHidden 动画把按钮宽度收成 0
+        applyToolMode(.addWord)
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
-            self.applyToolMode(.addWord)
             self.addWordStatusStack.alpha = 1
             self.layoutIfNeeded()
         }
@@ -743,9 +766,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         containerLeadingAddWord.isActive = false
         containerLeadingNormal.isActive = true
 
+        applyToolMode(.normal)
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
             self.addWordStatusStack.alpha = 0
-            self.applyToolMode(.normal)
             self.layoutIfNeeded()
         } completion: { _ in
             self.addWordStatusStack.isHidden = true
@@ -779,6 +802,32 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         dividerCancelSave.isHidden = mode != .addWord
         saveAddButton.isHidden = mode != .addWord
         finishPickButton.isHidden = mode != .pickHanzi
+        // 按当前可见按钮锁住胶囊宽度，候选字再长也不能把它挤没
+        toolCapsuleWidth.constant = measuredToolCapsuleWidth()
+        toolCapsule.invalidateIntrinsicContentSize()
+    }
+
+    // 可见按钮标题宽度 + 内边距；隐藏按钮不计入
+    private func measuredToolCapsuleWidth() -> CGFloat {
+        let font = UIFont.systemFont(ofSize: 13, weight: .semibold)
+        func titleWidth(_ button: UIButton, fallback: CGFloat) -> CGFloat {
+            let title = button.title(for: .normal) ?? ""
+            if title.isEmpty {
+                return fallback
+            }
+            let textW = ceil((title as NSString).size(withAttributes: [.font: font]).width)
+            // 左右内边距 10+10，再留 4pt，避免和按钮固有宽度打架后被裁掉
+            return textW + 24
+        }
+        var width: CGFloat = 4
+        if !expandButton.isHidden { width += 36 }
+        if !dividerExpandAdd.isHidden { width += 1 }
+        if !addButton.isHidden { width += titleWidth(addButton, fallback: 48) }
+        if !cancelAddButton.isHidden { width += titleWidth(cancelAddButton, fallback: 48) }
+        if !dividerCancelSave.isHidden { width += 1 }
+        if !saveAddButton.isHidden { width += titleWidth(saveAddButton, fallback: 48) }
+        if !finishPickButton.isHidden { width += titleWidth(finishPickButton, fallback: 76) }
+        return max(width, 44)
     }
 
     func appendAddWordText(_ text: String) {

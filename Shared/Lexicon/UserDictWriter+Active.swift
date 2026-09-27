@@ -54,8 +54,7 @@ extension UserDictWriter {
     /// 「全部」选中时添加：新建「- 未命名 -」组并插到最前（对齐 addNewWord groupIndex=-1）
     static func addEntryInNewUnnamedGroup(_ entry: UserDictEntry) throws -> UUID {
         var doc = loadActiveDocument()
-        var stored = entry
-        if stored.weight < 100_000 { stored.weight = 100_000 }
+        let stored = entry
         // 全库去重
         doc.removeEntries { $0.code == stored.code && $0.text == stored.text }
         let group = UserDictGroup(name: "- 未命名 -", entries: [stored])
@@ -71,10 +70,8 @@ extension UserDictWriter {
             ])
         }
         document.removeEntries { $0.code == entry.code && $0.text == entry.text }
-        var stored = entry
-        if stored.weight < 100_000 {
-            stored.weight = 100_000
-        }
+        // 保留调用方传入的权重；自造词默认是 0
+        let stored = entry
         // 组内按编码序插入（对齐 addWordToDictInOrderWithGroup）
         let list = document.groups[idx].entries
         var insertAt = list.count
@@ -133,7 +130,9 @@ extension UserDictWriter {
     }
 
     static func importText(_ text: String) throws {
-        let doc = parseDocument(text)
-        try saveActiveDocument(doc.groups.isEmpty ? .empty : doc)
+        // 云端覆盖本地：原文落盘，保留分组、注释和未写的权重，不再解析后重写
+        let url = activeURL
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        markNeedsDeploy()
     }
 }

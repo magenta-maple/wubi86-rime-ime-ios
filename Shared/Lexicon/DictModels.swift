@@ -7,7 +7,8 @@ struct UserDictEntry: Codable, Equatable, Identifiable {
     var text: String
     var weight: Int
 
-    init(code: String, text: String, weight: Int = 1000) {
+    // 自造词默认权重 0，不抬高排序
+    init(code: String, text: String, weight: Int = 0) {
         self.code = code
         self.text = text
         self.weight = weight

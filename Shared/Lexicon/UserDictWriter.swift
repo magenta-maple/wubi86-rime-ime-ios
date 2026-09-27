@@ -181,7 +181,14 @@ enum UserDictWriter {
         guard parts.count >= 2 else { return nil }
         var text = parts[0]
         var code = parts[1].replacingOccurrences(of: "\r", with: "")
-        let weight = parts.count >= 3 ? Int(parts[2]) ?? 1000 : 1000
+        // 线上码表常省略权重列；缺省或无法解析时按 0，不要补成 1000
+        let weight: Int
+        if parts.count >= 3 {
+            let raw = parts[2].trimmingCharacters(in: .whitespacesAndNewlines)
+            weight = Int(raw) ?? 0
+        } else {
+            weight = 0
+        }
         let firstLooksLikeCode = text.unicodeScalars.allSatisfy {
             CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
         }

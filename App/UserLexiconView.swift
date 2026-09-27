@@ -165,13 +165,7 @@ struct UserLexiconView: View {
                         Text("（空分组）").foregroundStyle(.tertiary)
                     } else {
                         ForEach(Array(group.entries.enumerated()), id: \.element.id) { _, entry in
-                            HStack {
-                                Text(entry.text)
-                                Spacer()
-                                Text(entry.code)
-                                    .font(.caption.monospaced())
-                                    .foregroundStyle(.secondary)
-                            }
+                            UserDictEntryRow(entry: entry)
                         }
                         .onDelete { offsets in
                             deleteEntries(inGroup: groupIndex, at: offsets)
@@ -188,13 +182,7 @@ struct UserLexiconView: View {
                     Text("暂无词条，点右上角添加").foregroundStyle(.tertiary)
                 } else {
                     ForEach(Array(entries.enumerated()), id: \.element.id) { _, entry in
-                        HStack {
-                            Text(entry.text)
-                            Spacer()
-                            Text(entry.code)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
+                        UserDictEntryRow(entry: entry)
                     }
                     .onDelete(perform: deleteFlatEntries)
                 }
@@ -378,6 +366,24 @@ struct UserLexiconView: View {
     }
 }
 
+/// 词条行：词、编码、权重
+private struct UserDictEntryRow: View {
+    let entry: UserDictEntry
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(entry.text)
+            Spacer(minLength: 8)
+            Text(entry.code)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+            Text("权重 \(entry.weight)")
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.tertiary)
+        }
+    }
+}
+
 /// 拖到目标行时实时重排，松手后落盘
 private struct GroupReorderDropDelegate: DropDelegate {
     let targetId: UUID
@@ -450,13 +456,7 @@ struct UserDictGroupDetailView: View {
             Section("词条（\(group?.entries.count ?? 0)）") {
                 if let group, !group.entries.isEmpty {
                     ForEach(group.entries) { entry in
-                        HStack {
-                            Text(entry.text)
-                            Spacer()
-                            Text(entry.code)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                        }
+                        UserDictEntryRow(entry: entry)
                         .contextMenu {
                             if document.groups.count > 1 {
                                 Button("移动到其他分组…") {

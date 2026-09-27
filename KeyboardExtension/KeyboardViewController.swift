@@ -341,6 +341,14 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleCharacter(_ text: String) {
+        let onNumOrSym = keyboardView.page == .numbers || keyboardView.page == .symbols
+        let isDigit = text.count == 1 && text.unicodeScalars.first.map { CharacterSet.decimalDigits.contains($0) } == true
+        // 标点、符号上屏后回到字母页；数字留在当前 123 / 符号页
+        defer {
+            if onNumOrSym, !isDigit {
+                keyboardView.setPage(.letters)
+            }
+        }
         // 造词改编码：字母直接写入编码（最多 4 位），不进 Rime
         if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
             clearCompositionIfNeeded()
@@ -358,8 +366,6 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
         // 123 / 符号页的数字：必须直出。
         // Rime 有菜单时 1–9 会选候选；无菜单时五笔也不收数字码，等于被吞掉。
-        let onNumOrSym = keyboardView.page == .numbers || keyboardView.page == .symbols
-        let isDigit = text.count == 1 && text.unicodeScalars.first.map { CharacterSet.decimalDigits.contains($0) } == true
         if onNumOrSym, isDigit {
             if engineStarted, let snap = engine.snapshot(), snap.isComposing {
                 engine.clearComposition()
