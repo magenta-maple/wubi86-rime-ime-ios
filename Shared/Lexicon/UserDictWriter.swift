@@ -29,7 +29,8 @@ enum UserDictWriter {
         return parseDocument(data)
     }
 
-    static func saveDocument(_ document: UserDictDocument, to url: URL) throws {
+    // markDeploy 为 false 时只写文件（同步快照），不通知键盘重载。
+    static func saveDocument(_ document: UserDictDocument, to url: URL, markDeploy: Bool = true) throws {
         let version = ISO8601DateFormatter().string(from: Date())
         // 只要还有分组信息（多组 / 有组名 / 分组模式），落盘必须保留 ##，不可压成扁平表
         let hasGroupInfo = document.shouldPreserveGroupHeaders
@@ -78,7 +79,9 @@ enum UserDictWriter {
             }
             try yaml.write(to: url, atomically: true, encoding: .utf8)
         }
-        markNeedsDeploy()
+        if markDeploy {
+            markNeedsDeploy()
+        }
     }
 
     /// 解析 yaml：对齐 dictParseCore.parseGroupMode / parseNormalMode

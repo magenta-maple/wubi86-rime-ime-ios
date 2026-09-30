@@ -58,8 +58,16 @@ enum WubiCloudConfig {
     private static let lastSyncAtKey = "wubi.cloud.lastSyncAt"
     private static let lastExtraPullAtKey = "wubi.cloud.lastExtraPullAt"
 
+    // App 与键盘扩展不共用 standard，登录态必须放在 App Group。
     private static var defaults: UserDefaults {
-        UserDefaults.standard
+        guard let suite = UserDefaults(suiteName: AppGroupPaths.appGroupId) else { return .standard }
+        let standard = UserDefaults.standard
+        for key in [baseURLKey, userInfoKey, lastSyncAtKey, lastExtraPullAtKey] {
+            if suite.object(forKey: key) == nil, let value = standard.object(forKey: key) {
+                suite.set(value, forKey: key)
+            }
+        }
+        return suite
     }
 
     /// 保证末尾带 /

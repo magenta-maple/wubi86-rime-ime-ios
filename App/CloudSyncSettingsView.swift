@@ -114,6 +114,7 @@ struct CloudSyncSettingsView: View {
             password = ""
             tip = "登录成功：\(info.nickname.isEmpty ? info.email : info.nickname)"
             tipIsError = false
+            UserDictAutoSync.syncSoon()
         } catch {
             tip = error.localizedDescription
             tipIsError = true

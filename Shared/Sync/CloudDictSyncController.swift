@@ -83,7 +83,8 @@ final class CloudDictSyncController: ObservableObject {
         do {
             let yaml = UserDictWriter.exportText()
             let count = UserDictWriter.loadActiveDocument().entryCount
-            try await WubiCloudAPI.pushDict(yaml: yaml, wordCount: count)
+            let revision = try await WubiCloudAPI.pushDict(yaml: yaml, wordCount: count)
+            UserDictAutoSync.noteCloudRevision(revision, snapshot: UserDictWriter.loadActiveDocument())
             showDiffSheet = false
             showTip("已上传覆盖云端（\(count) 条）")
         } catch {
@@ -114,6 +115,9 @@ final class CloudDictSyncController: ObservableObject {
                 return
             }
             try UserDictWriter.importText(yaml)
+            if let meta = try? await WubiCloudAPI.fetchMeta() {
+                UserDictAutoSync.noteCloudRevision(meta.revision, snapshot: UserDictWriter.loadActiveDocument())
+            }
             // 下载后立即部署，键盘可马上用上
             let deploy = RimeConfigDeploy.deployNow()
             showDiffSheet = false
@@ -156,7 +160,8 @@ final class CloudDictSyncController: ObservableObject {
             let (merged, added) = DictSyncDiff.mergeRemoteIntoLocal(local, remote: remoteDoc)
             try UserDictWriter.saveActiveDocument(merged)
             let yaml = UserDictWriter.exportText()
-            try await WubiCloudAPI.pushDict(yaml: yaml, wordCount: merged.entryCount)
+            let revision = try await WubiCloudAPI.pushDict(yaml: yaml, wordCount: merged.entryCount)
+            UserDictAutoSync.noteCloudRevision(revision, snapshot: merged)
             let deploy = RimeConfigDeploy.deployNow()
             showDiffSheet = false
             var tip = "已合并（本地新增 \(added) 条）并上传"

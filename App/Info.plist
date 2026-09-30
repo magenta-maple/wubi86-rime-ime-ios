@@ -61,5 +61,13 @@
 	<array>
 		<string>_http._tcp</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>cn.kylebing.wubi86rime.dict-sync</string>
+	</array>
 </dict>
 </plist>

@@ -27,6 +27,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var displayedCandidates: [String] = []
     /// 展示列表前缀中特殊候选数量（不走 Rime select）
     private var specialCandidateCount = 0
+    /// 标点候选。非空时候选栏展示这些符号，不走 Rime。
+    private var punctSymbols: [String] = []
 
     // 键盘左右边缘是按键区域，优先交给键盘处理，避免系统边缘手势延迟回删等按键
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
@@ -37,6 +39,12 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         super.viewDidLoad()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         setupKeyboard()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(reloadUserDictFromSync),
+            name: .meifengUserDictNeedsReload,
+            object: nil
+        )
         startEngineIfNeeded()
     }
 
@@ -46,6 +54,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         keyboardView.updateReturnKey(textProxy.returnKeyTitle)
         keyboardView.applyTraitCollection(traitCollection)
         startEngineIfNeeded()
+        // 完全访问关闭时扩展没有网络，自动同步留到 App 前台或下次打开键盘。
+        UserDictAutoSync.canReachNetwork = { [weak self] in
+            self?.hasFullAccess == true
+        }
+        UserDictAutoSync.activate()
         keyboardView.setRecentHanziAvailable(!RecentHanziStore.characters.isEmpty)
         refreshCandidates()
         // 切换输入法后系统会重布高度，下一帧再校准固定高度
@@ -144,6 +157,16 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
     }
 
+    // 正在组字时先不重载，等这次上屏后再部署，避免打断编码。
+    @objc private func reloadUserDictFromSync() {
+        reloadUserDictIfIdle()
+    }
+
+    private func reloadUserDictIfIdle() {
+        if engineStarted, engine.snapshot()?.isComposing == true { return }
+        startEngineIfNeeded()
+    }
+
     private func startEngineIfNeeded() {
         // App 部署 / 用户词变更：优先就地 redeploy（不删 build）；失败再整引擎重启
         let needsDeploy = UserDictWriter.consumeNeedsDeploy()
@@ -170,6 +193,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func refreshCandidates() {
+        // 标点候选开着时不要被 Rime 刷新盖掉。
+        if !punctSymbols.isEmpty { return }
         guard engineStarted, let snap = engine.snapshot() else {
             keyboardView.hideExpandPanel()
             keyboardView.updateCandidates(preedit: "", texts: [])
@@ -240,10 +265,16 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             insertCommittedText(text)
         }
         refreshCandidates()
+        reloadUserDictIfIdle()
     }
 
     /// 选中展示列表中的候选（含特殊 date/time）
     private func selectDisplayedCandidate(at index: Int) {
+        if !punctSymbols.isEmpty {
+            guard punctSymbols.indices.contains(index) else { return }
+            commitPunctuation(punctSymbols[index])
+            return
+        }
         guard index >= 0, index < displayedCandidates.count else { return }
         if index < specialCandidateCount {
             let text = displayedCandidates[index]
@@ -341,6 +372,10 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleCharacter(_ text: String) {
+        if !punctSymbols.isEmpty {
+            handleCharacterWhileChoosingPunctuation(text)
+            return
+        }
         let onNumOrSym = keyboardView.page == .numbers || keyboardView.page == .symbols
         let isDigit = text.count == 1 && text.unicodeScalars.first.map { CharacterSet.decimalDigits.contains($0) } == true
         // 标点、符号上屏后回到字母页；数字留在当前 123 / 符号页
@@ -391,7 +426,12 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             }
             return
         }
-        // 中文：字母 / 符号交给 Rime（含标点转换）；数字页上的非数字符号仍可走标点
+        // 未组字时标点走与 Mac 相同的方案；组字中仍交给 Rime，避免打断选词。
+        if shouldApplyPunctuation(text) {
+            applyPunctuation(text)
+            return
+        }
+        // 中文：字母交给 Rime；数字页上未列入标点表的符号仍直接送入
         guard engineStarted else {
             if keyboardView.isAddWordMode {
                 keyboardView.appendAddWordText(text)
@@ -416,6 +456,57 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             keyboardView.appendAddWordText(text)
         } else {
             insertIntoHost(text)
+        }
+    }
+
+    // 标点候选开着时：数字选对应项，再按标点则换成这一颗，其它键先关掉再按原逻辑处理。
+    private func handleCharacterWhileChoosingPunctuation(_ text: String) {
+        if text.count == 1, let n = Int(text), (1...9).contains(n), punctSymbols.indices.contains(n - 1) {
+            commitPunctuation(punctSymbols[n - 1])
+            return
+        }
+        if shouldApplyPunctuation(text) {
+            applyPunctuation(text)
+            return
+        }
+        punctSymbols = []
+        handleCharacter(text)
+    }
+
+    private func shouldApplyPunctuation(_ text: String) -> Bool {
+        guard !keyboardView.isEnglishMode, PunctuationPrefs.item(for: text) != nil else { return false }
+        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode { return false }
+        if engineStarted, engine.snapshot()?.isComposing == true { return false }
+        return true
+    }
+
+    private func applyPunctuation(_ key: String) {
+        let symbols = PunctuationPrefs.symbols(for: key)
+        let mode = PunctuationPrefs.mode(for: key)
+        // 造词面板占着候选栏，多项也直接写入第一项。
+        if mode == .direct || keyboardView.isAddWordMode {
+            commitPunctuation(symbols.first ?? key)
+            return
+        }
+        showPunctuation(symbols)
+    }
+
+    private func showPunctuation(_ symbols: [String]) {
+        punctSymbols = symbols
+        lastPreedit = ""
+        specialCandidateCount = symbols.count
+        displayedCandidates = symbols
+        keyboardView.hideExpandPanel()
+        keyboardView.updateCandidates(preedit: "", texts: symbols)
+    }
+
+    private func commitPunctuation(_ text: String) {
+        punctSymbols = []
+        let leaveSymbolPage = keyboardView.page == .numbers || keyboardView.page == .symbols
+        insertCommittedText(text)
+        refreshCandidates()
+        if leaveSymbolPage {
+            keyboardView.setPage(.letters)
         }
     }
 
@@ -445,6 +536,10 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleSpace() {
+        if !punctSymbols.isEmpty {
+            commitPunctuation(punctSymbols[0])
+            return
+        }
         // 改编码时忽略空格
         if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
             return
@@ -473,6 +568,10 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleReturn() {
+        if !punctSymbols.isEmpty {
+            punctSymbols = []
+            refreshCandidates()
+        }
         if engineStarted, let snap = engine.snapshot(), snap.isComposing {
             commitRawPreedit()
         } else if keyboardView.isAddWordMode {
@@ -484,6 +583,11 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleDelete() {
+        if !punctSymbols.isEmpty {
+            punctSymbols = []
+            refreshCandidates()
+            return
+        }
         if keyboardView.isPickingRecentHanzi {
             keyboardView.undoRecentHanziPick()
             return

@@ -62,6 +62,14 @@
 		C1CLOUDSYNC0000000000005 /* DictSyncDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */; };
 		C1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */; };
 		C1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift */; };
+		A1PUNCTPREFS00000000001 /* PunctuationPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1PUNCTPREFS00000000001 /* PunctuationPrefs.swift */; };
+		A1PUNCTPREFS00000000002 /* PunctuationPrefs.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1PUNCTPREFS00000000001 /* PunctuationPrefs.swift */; };
+		A1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift */; };
+		A1AUTOSYNC0000000000001 /* UserDictAutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */; };
+		A1AUTOSYNC0000000000002 /* UserDictAutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */; };
+		A1CLOUDKB00000000000003 /* WubiCloudConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift */; };
+		A1CLOUDKB00000000000004 /* WubiCloudAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */; };
+		A1CLOUDKB00000000000005 /* DictSyncDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -144,6 +152,9 @@
 		F1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExtraDictUpdater.swift; sourceTree = "<group>"; };
 		F1RIMEDEPLOY000000000003 /* RimeMaintenanceDeployer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = RimeMaintenanceDeployer.h; sourceTree = "<group>"; };
 		F1APPBRIDGING00000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
+		B1PUNCTPREFS00000000001 /* PunctuationPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PunctuationPrefs.swift; sourceTree = "<group>"; };
+		B1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PunctuationSettingsView.swift; sourceTree = "<group>"; };
+		B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDictAutoSync.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -187,6 +198,7 @@
 				F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */,
 				F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */,
 				F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */,
+				B1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift */,
 				F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */,
 				F1RIMESYNC00000000000002 /* RimeFileSyncServer.swift */,
 				F1RIMESYNC00000000000003 /* RimeFileStore.swift */,
@@ -232,6 +244,7 @@
 				F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */,
 				F1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift */,
 				F1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift */,
+				B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */,
 			);
 			path = Sync;
 			sourceTree = "<group>";
@@ -287,6 +300,7 @@
 			children = (
 				B10000000000000000000030 /* AppGroupPaths.swift */,
 				B1KBPREFS000000000000001 /* KeyboardPrefs.swift */,
+				B1PUNCTPREFS00000000001 /* PunctuationPrefs.swift */,
 				69CBCF2FF92C4EBB8AEA39D0 /* RimeResourceDeployer.swift */,
 				F1RIMEDEPLOY000000000003 /* RimeMaintenanceDeployer.h */,
 				F1RIMEDEPLOY000000000001 /* RimeMaintenanceDeployer.mm */,
@@ -426,6 +440,9 @@
 				C1CLOUDSYNC0000000000005 /* DictSyncDiff.swift in Sources */,
 				C1CLOUDSYNC0000000000006 /* CloudDictSyncController.swift in Sources */,
 				C1CLOUDSYNC0000000000007 /* ExtraDictUpdater.swift in Sources */,
+				A1AUTOSYNC0000000000001 /* UserDictAutoSync.swift in Sources */,
+				A1PUNCTPREFS00000000001 /* PunctuationPrefs.swift in Sources */,
+				A1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift in Sources */,
 				C1RIMESYNC00000000000001 /* RimeFileSyncView.swift in Sources */,
 				C1RIMESYNC00000000000002 /* RimeFileSyncServer.swift in Sources */,
 				C1RIMESYNC00000000000003 /* RimeFileStore.swift in Sources */,
@@ -458,6 +475,11 @@
 				7C6569F906644CECB0189561 /* RimeBridge.mm in Sources */,
 				A10000000000000000000040 /* AppGroupPaths.swift in Sources */,
 				A1KBPREFS000000000000002 /* KeyboardPrefs.swift in Sources */,
+				A1PUNCTPREFS00000000002 /* PunctuationPrefs.swift in Sources */,
+				A1AUTOSYNC0000000000002 /* UserDictAutoSync.swift in Sources */,
+				A1CLOUDKB00000000000003 /* WubiCloudConfig.swift in Sources */,
+				A1CLOUDKB00000000000004 /* WubiCloudAPI.swift in Sources */,
+				A1CLOUDKB00000000000005 /* DictSyncDiff.swift in Sources */,
 				BAEB3E6C688B46FFB4CCEF91 /* RimeResourceDeployer.swift in Sources */,
 				A10000000000000000000041 /* DictModels.swift in Sources */,
 				A10000000000000000000042 /* UserDictWriter.swift in Sources */,

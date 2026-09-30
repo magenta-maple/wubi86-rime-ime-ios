@@ -183,6 +183,16 @@ struct SetupGuideView: View {
                     Text("需开启「允许完全访问」后，键盘扩展才能读取此设置。点色块选用预置，点末尾色盘自定义。")
                 }
 
+                Section {
+                    NavigationLink("标点符号") {
+                        PunctuationSettingsView()
+                    }
+                } header: {
+                    Text("输入")
+                } footer: {
+                    Text("与 Mac 同一套半角标点。直接上屏立刻写入；候选列表出现在键盘候选栏，空格或点选上屏。")
+                }
+
                 Section("词库") {
                     NavigationLink("管理用户词") {
                         UserLexiconView()

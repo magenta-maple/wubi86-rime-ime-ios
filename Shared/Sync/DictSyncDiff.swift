@@ -155,4 +155,187 @@ enum DictSyncDiff {
         }
         return (result, added)
     }
+
+    /// 对照上次同步快照做三方合并。nextBase 只推进双方已经一致的词条。
+    struct ThreeWayMerge: Equatable {
+        var merged: UserDictDocument
+        var nextBase: UserDictDocument
+        var conflicts: [WordItem]
+        var tookRemote: Int
+        var dropped: Int
+        var needsUpload: Bool
+        var localChanged: Bool
+    }
+
+    static func threeWayMerge(base: UserDictDocument?, local: UserDictDocument, remote: UserDictDocument) -> ThreeWayMerge {
+        let baseMap = base.map(syncIndex) ?? [:]
+        let localMap = syncIndex(local)
+        let remoteMap = syncIndex(remote)
+        let keys = Set(baseMap.keys).union(localMap.keys).union(remoteMap.keys)
+
+        var chosen: [String: WordItem] = [:]
+        var conflictKeys = Set<String>()
+        var conflicts: [WordItem] = []
+        var tookRemote = 0
+        var dropped = 0
+
+        for key in keys.sorted() {
+            let decision = pick(base: baseMap[key], local: localMap[key], remote: remoteMap[key])
+            switch decision {
+            case .use(let item):
+                chosen[key] = item
+                if let remoteItem = remoteMap[key], sameContent(item, remoteItem) {
+                    if let localItem = localMap[key] {
+                        if !sameContent(localItem, remoteItem) { tookRemote += 1 }
+                    } else {
+                        tookRemote += 1
+                    }
+                }
+            case .drop:
+                if localMap[key] != nil { dropped += 1 }
+            case .conflict(let item):
+                conflicts.append(item)
+                conflictKeys.insert(key)
+                // 冲突时文件里先留本地版本，避免未上传就把云端改掉。
+                if let localItem = localMap[key] {
+                    chosen[key] = localItem
+                }
+            }
+        }
+
+        let merged = document(from: chosen, template: local)
+        let mergedMap = syncIndex(merged)
+        var baseNext: [String: WordItem] = [:]
+        if conflictKeys.isEmpty {
+            baseNext = mergedMap
+        } else {
+            for (key, item) in remoteMap {
+                if conflictKeys.contains(key) {
+                    if let old = baseMap[key] { baseNext[key] = old }
+                    continue
+                }
+                if let kept = chosen[key], sameContent(kept, item) {
+                    baseNext[key] = item
+                }
+            }
+            for key in conflictKeys {
+                if let old = baseMap[key] { baseNext[key] = old }
+            }
+        }
+
+        return ThreeWayMerge(
+            merged: merged,
+            nextBase: document(from: baseNext, template: local),
+            conflicts: conflicts,
+            tookRemote: tookRemote,
+            dropped: dropped,
+            needsUpload: conflictKeys.isEmpty && !mapsEqual(mergedMap, remoteMap),
+            localChanged: !mapsEqual(mergedMap, localMap)
+        )
+    }
+
+    // 自动同步上传前确认本地没有又被改过。
+    static func sameSnapshot(_ lhs: UserDictDocument, _ rhs: UserDictDocument) -> Bool {
+        mapsEqual(syncIndex(lhs), syncIndex(rhs))
+    }
+
+    private enum Pick {
+        case use(WordItem)
+        case drop
+        case conflict(WordItem)
+    }
+
+    // 有快照时：只一边改过就采用那边；两边都改且内容不同则冲突。
+    private static func pick(base: WordItem?, local: WordItem?, remote: WordItem?) -> Pick {
+        switch (base, local, remote) {
+        case let (_, local?, remote?) where sameContent(local, remote):
+            return .use(local)
+        case (nil, let local?, .some(_)):
+            return .conflict(local)
+        case let (base?, local?, remote?):
+            let localChanged = !sameContent(local, base)
+            let remoteChanged = !sameContent(remote, base)
+            if localChanged && remoteChanged { return .conflict(local) }
+            if remoteChanged { return .use(remote) }
+            return .use(local)
+        case let (base?, local?, nil):
+            if sameContent(local, base) { return .drop }
+            return .conflict(local)
+        case let (base?, nil, remote?):
+            if sameContent(remote, base) { return .drop }
+            return .conflict(remote)
+        case (_, let local?, nil):
+            return .use(local)
+        case (_, nil, let remote?):
+            return .use(remote)
+        default:
+            return .drop
+        }
+    }
+
+    // 键带分组名，避免不同分组里的同词同码被当成一条。
+    private static func syncIndex(_ document: UserDictDocument) -> [String: WordItem] {
+        var map: [String: WordItem] = [:]
+        for group in document.groups {
+            for entry in group.entries {
+                let key = "\(group.name)\t\(entry.text)\t\(entry.code)"
+                map[key] = WordItem(
+                    key: key,
+                    word: entry.text,
+                    code: entry.code,
+                    priority: String(entry.weight),
+                    groupName: group.name
+                )
+            }
+        }
+        return map
+    }
+
+    private static func sameContent(_ lhs: WordItem, _ rhs: WordItem) -> Bool {
+        lhs.priority == rhs.priority && lhs.groupName == rhs.groupName
+    }
+
+    private static func mapsEqual(_ lhs: [String: WordItem], _ rhs: [String: WordItem]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        for (key, item) in lhs {
+            guard let other = rhs[key], sameContent(item, other) else { return false }
+        }
+        return true
+    }
+
+    // 按本地分组顺序放回词条；分组变了或是云端新词则追加到对应组。
+    private static func document(from chosen: [String: WordItem], template: UserDictDocument) -> UserDictDocument {
+        var result = template
+        var used = Set<String>()
+        for index in result.groups.indices {
+            var kept: [UserDictEntry] = []
+            for entry in result.groups[index].entries {
+                let key = "\(result.groups[index].name)\t\(entry.text)\t\(entry.code)"
+                guard let item = chosen[key] else { continue }
+                var updated = entry
+                updated.weight = Int(item.priority) ?? updated.weight
+                kept.append(updated)
+                used.insert(key)
+            }
+            result.groups[index].entries = kept
+        }
+        let extras = chosen.keys.filter { !used.contains($0) }.sorted()
+        for key in extras {
+            guard let item = chosen[key] else { continue }
+            let entry = UserDictEntry(
+                code: item.code,
+                text: item.word,
+                weight: Int(item.priority) ?? 0
+            )
+            if let index = result.groups.firstIndex(where: { $0.name == item.groupName }) {
+                result.groups[index].entries.append(entry)
+            } else {
+                result.groups.append(UserDictGroup(name: item.groupName, entries: [entry]))
+                if !item.groupName.isEmpty {
+                    result.isGroupMode = true
+                }
+            }
+        }
+        return result
+    }
 }

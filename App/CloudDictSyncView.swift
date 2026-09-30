@@ -7,6 +7,8 @@ struct CloudDictSyncView: View {
     @State private var isPullingExtra = false
     @State private var extraMessage: String?
     @State private var extraIsError = false
+    @State private var autoSyncOn = false
+    @State private var autoSyncText: String?
 
     private var loggedIn: Bool { WubiCloudConfig.isLoggedIn }
     private var userLabel: String {
@@ -70,6 +72,17 @@ struct CloudDictSyncView: View {
             .id("extra-\(refreshTick)")
 
             Section {
+                Toggle("自动同步", isOn: $autoSyncOn)
+                    .onChange(of: autoSyncOn) { value in
+                        guard UserDictAutoSync.isEnabled != value else { return }
+                        UserDictAutoSync.isEnabled = value
+                        reloadAutoSyncStatus()
+                    }
+                if let autoSyncText {
+                    Text(autoSyncText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if let last = WubiCloudConfig.lastSyncAt {
                     LabeledContent("上次同步") {
                         Text(last, style: .relative)
@@ -113,7 +126,7 @@ struct CloudDictSyncView: View {
             } header: {
                 Text("用户词库同步")
             } footer: {
-                Text("对象：\(WubiCloudConfig.syncDictFileName)。推荐先对比差异再选方向。")
+                Text("自动同步与 Mac 相同：打开键盘或本 App 后约 2 秒、改词约 3 秒、前台每 10 分钟。键盘收起后系统不能保证仍每 10 分钟跑，下次打开键盘会补上。需登录并允许键盘完全访问。对象：\(WubiCloudConfig.syncDictFileName)。")
             }
 
             if let msg = controller.statusMessage {
@@ -150,7 +163,18 @@ struct CloudDictSyncView: View {
         .onChange(of: controller.showDiffSheet) { open in
             if !open { refreshTick += 1 }
         }
-        .onAppear { refreshTick += 1 }
+        .onAppear {
+            refreshTick += 1
+            reloadAutoSyncStatus()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .meifengAutoSyncDidFinish)) { _ in
+            reloadAutoSyncStatus()
+        }
+    }
+
+    private func reloadAutoSyncStatus() {
+        autoSyncOn = UserDictAutoSync.isEnabled
+        autoSyncText = UserDictAutoSync.lastResult?.text
     }
 
     private func pullExtraDict() async {

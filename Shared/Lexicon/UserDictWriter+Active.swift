@@ -21,6 +21,8 @@ extension UserDictWriter {
 
     static func saveActiveDocument(_ document: UserDictDocument) throws {
         try saveDocument(document, to: activeURL)
+        // 自动同步写回时 noteLocalEdit 会自己跳过，避免再排一轮。
+        UserDictAutoSync.noteLocalEdit()
     }
 
     /// 键盘造词：写入首个分组；无分组时建未命名组（对齐「全部」下添加）

@@ -1,0 +1,467 @@
+import BackgroundTasks
+import Darwin
+import Foundation
+
+extension Notification.Name {
+    // 一轮自动同步结束。设置页用来刷新结果。
+    static let meifengAutoSyncDidFinish = Notification.Name("cn.kylebing.wubi86rime.autoSyncDidFinish")
+    // 本地用户词已写回，键盘空闲时重新加载。
+    static let meifengUserDictNeedsReload = Notification.Name("cn.kylebing.wubi86rime.userDictNeedsReload")
+}
+
+/// 用户词自动同步。节奏与 macOS 相同：出现后不久一次、改词约 3 秒后、进程在前台时每 10 分钟。
+/// 键盘收起或 App 进后台后定时器会停；下次打开键盘会按上次同步时间补跑。系统后台刷新只是额外尝试，不保证 10 分钟。
+enum UserDictAutoSync {
+    static let launchDelay: TimeInterval = 2
+    static let localEditDelay: TimeInterval = 3
+    static let interval: TimeInterval = 10 * 60
+    static let backgroundTaskIdentifier = "cn.kylebing.wubi86rime.dict-sync"
+
+    enum Tone: String, Codable {
+        case success, error, attention
+    }
+
+    struct LastResult: Codable, Equatable {
+        var text: String
+        var tone: Tone
+    }
+
+    private struct Store: Codable {
+        var enabled: Bool = false
+        var last: LastResult?
+        var lastAttemptAt: Date?
+    }
+
+    private static let stateLock = NSLock()
+    private static var installed = false
+    private static var applying = false
+    private static var running = false
+    private static var pending = false
+    private static var retryQueued = false
+    private static var launchQueued = false
+    private static var darwinObserving = false
+    private static var backgroundRegistered = false
+    private static var debounce: DispatchWorkItem?
+    private static var timer: Timer?
+
+    // 键盘没开完全访问时没有网络，由键盘扩展改成检查 hasFullAccess。
+    static var canReachNetwork: () -> Bool = { true }
+
+    static var isEnabled: Bool {
+        get { loadStore().enabled }
+        set {
+            var store = loadStore()
+            guard store.enabled != newValue else { return }
+            store.enabled = newValue
+            saveStore(store)
+            guard newValue else { return }
+            start(delay: 0.3)
+        }
+    }
+
+    static var lastResult: LastResult? {
+        loadStore().last
+    }
+
+    // App 启动时注册。系统拉起后台任务时再跑一轮，并预约下一次。
+    static func registerBackgroundTask() {
+        stateLock.lock()
+        let already = backgroundRegistered
+        if !already { backgroundRegistered = true }
+        stateLock.unlock()
+        guard !already else { return }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: backgroundTaskIdentifier, using: nil) { task in
+            guard let refresh = task as? BGAppRefreshTask else {
+                task.setTaskCompleted(success: false)
+                return
+            }
+            scheduleBackgroundRefresh()
+            let work = Task {
+                await runOnce()
+                refresh.setTaskCompleted(success: true)
+            }
+            refresh.expirationHandler = {
+                work.cancel()
+            }
+        }
+    }
+
+    // 进入后台时预约。系统可能晚于 10 分钟才执行。
+    static func scheduleBackgroundRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: backgroundTaskIdentifier)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: interval)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    // 登录后如果开关已经开着，马上补一轮。
+    static func syncSoon() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { syncSoon() }
+            return
+        }
+        setupIfNeeded()
+        start(delay: 0.3)
+    }
+
+    // 安装定时器，并在距离上次尝试已超过间隔时补一轮。
+    static func activate() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { activate() }
+            return
+        }
+        setupIfNeeded()
+        let last = loadStore().lastAttemptAt ?? .distantPast
+        guard Date().timeIntervalSince(last) >= interval else { return }
+        stateLock.lock()
+        let queued = launchQueued
+        if !queued { launchQueued = true }
+        stateLock.unlock()
+        guard !queued else { return }
+        start(delay: launchDelay)
+    }
+
+    // 本地词库刚写入。自动同步过程中的写回不从这里再排。
+    static func noteLocalEdit() {
+        stateLock.lock()
+        let skip = applying
+        stateLock.unlock()
+        guard !skip, isEnabled, WubiCloudConfig.isLoggedIn else { return }
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { noteLocalEdit() }
+            return
+        }
+        debounce?.cancel()
+        let work = DispatchWorkItem { start(delay: 0) }
+        debounce = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + localEditDelay, execute: work)
+    }
+
+    private static func setupIfNeeded() {
+        stateLock.lock()
+        let already = installed
+        if !already { installed = true }
+        stateLock.unlock()
+        guard !already else { return }
+        startDarwinObserver()
+        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
+            start(delay: 0)
+        }
+    }
+
+    private static func start(delay: TimeInterval) {
+        guard isEnabled, WubiCloudConfig.isLoggedIn, canReachNetwork() else {
+            stateLock.lock()
+            launchQueued = false
+            stateLock.unlock()
+            return
+        }
+        let fire = {
+            stateLock.lock()
+            launchQueued = false
+            stateLock.unlock()
+            if claimRun() == false { return }
+            Task {
+                await runOnce()
+                let again = finishRun()
+                if again {
+                    start(delay: 0)
+                }
+            }
+        }
+        if delay > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: fire)
+        } else {
+            fire()
+        }
+    }
+
+    private static func runOnce() async {
+        guard isEnabled, WubiCloudConfig.isLoggedIn, canReachNetwork() else { return }
+        if Task.isCancelled { return }
+        markAttempt()
+        guard let lock = acquireLock() else {
+            scheduleRetry()
+            return
+        }
+        defer { flock(lock.fileDescriptor, LOCK_UN); try? lock.close() }
+        do {
+            let outcome = try await syncBody()
+            record(outcome.text, tone: outcome.tone)
+        } catch {
+            record("自动同步失败：\(error.localizedDescription)", tone: .error)
+        }
+    }
+
+    // 手动上传或下载成功后记下版本，避免下一轮自动同步再整份重拉。
+    static func noteCloudRevision(_ revision: Int, snapshot: UserDictDocument) {
+        guard revision > 0 else { return }
+        saveRevision(revision)
+        try? saveBase(snapshot)
+    }
+
+    private static func syncBody() async throws -> (text: String, tone: Tone) {
+        let meta = try await WubiCloudAPI.fetchMeta()
+        let savedRev = loadRevision()
+        let base = loadBase()
+        let local = UserDictWriter.loadActiveDocument()
+        let localDirty = base.map { !DictSyncDiff.sameSnapshot(local, $0) } ?? true
+        if let meta, meta.revision == savedRev, savedRev > 0, !localDirty {
+            return ("自动同步：本地与云端一致", .success)
+        }
+        if let meta, meta.revision == savedRev, savedRev > 0, let base, localDirty {
+            return try await mergeAndPush(remote: base, remoteRevision: savedRev, base: base, allowRetry: true)
+        }
+        return try await pullMergeAndPush(allowRetry: true)
+    }
+
+    private static func pullMergeAndPush(allowRetry: Bool) async throws -> (text: String, tone: Tone) {
+        let pulled = try await WubiCloudAPI.pullDict()
+        let base = loadBase()
+        if pulled == nil {
+            let local = UserDictWriter.loadActiveDocument()
+            let yaml = UserDictWriter.exportText()
+            let count = local.entryCount
+            let revision = try await WubiCloudAPI.pushDict(yaml: yaml, wordCount: count, baseRevision: 0)
+            try saveBase(local)
+            saveRevision(revision)
+            return ("自动同步：云端还没有备份，已上传本地 \(count) 条", .success)
+        }
+        let remote = UserDictWriter.parseDocument(pulled?.yaml ?? "")
+        return try await mergeAndPush(
+            remote: remote,
+            remoteRevision: pulled?.revision ?? 0,
+            base: base,
+            allowRetry: allowRetry
+        )
+    }
+
+    private static func mergeAndPush(
+        remote: UserDictDocument,
+        remoteRevision: Int,
+        base: UserDictDocument?,
+        allowRetry: Bool
+    ) async throws -> (text: String, tone: Tone) {
+        let local = UserDictWriter.loadActiveDocument()
+        let merged = DictSyncDiff.threeWayMerge(base: base, local: local, remote: remote)
+        if merged.localChanged {
+            setApplying(true)
+            do {
+                try UserDictWriter.saveActiveDocument(merged.merged)
+            } catch {
+                setApplying(false)
+                throw error
+            }
+            setApplying(false)
+            postDarwin(reloadDarwinName)
+        }
+        var revision = remoteRevision
+        if merged.needsUpload {
+            let fresh = UserDictWriter.loadActiveDocument()
+            if !DictSyncDiff.sameSnapshot(fresh, merged.merged) {
+                noteLocalEdit()
+                return ("自动同步：本地又有新改动，稍后重试", .attention)
+            }
+            let yaml = UserDictWriter.exportText()
+            do {
+                revision = try await WubiCloudAPI.pushDict(
+                    yaml: yaml,
+                    wordCount: merged.merged.entryCount,
+                    baseRevision: remoteRevision
+                )
+            } catch WubiCloudAPI.APIError.revisionConflict {
+                guard allowRetry else { throw WubiCloudAPI.APIError.revisionConflict(remoteRevision) }
+                return try await pullMergeAndPush(allowRetry: false)
+            }
+        }
+        try saveBase(merged.nextBase)
+        if revision > 0 {
+            saveRevision(revision)
+        }
+        return message(for: merged)
+    }
+
+    private static func message(for merged: DictSyncDiff.ThreeWayMerge) -> (text: String, tone: Tone) {
+        if !merged.conflicts.isEmpty {
+            let names = merged.conflicts.prefix(3).map(\.word).joined(separator: "、")
+            let suffix = merged.conflicts.count > 3 ? " 等 \(merged.conflicts.count) 条" : ""
+            return ("自动同步：\(names)\(suffix) 两边都改过，已保留本地，未上传", .attention)
+        }
+        if merged.needsUpload && merged.tookRemote > 0 {
+            return ("自动同步：已收下云端 \(merged.tookRemote) 条，并上传本地改动", .success)
+        }
+        if merged.needsUpload {
+            return ("自动同步：已上传本地改动", .success)
+        }
+        if merged.tookRemote > 0 || merged.dropped > 0 {
+            return ("自动同步：已更新本地，收下 \(merged.tookRemote) 条，删除 \(merged.dropped) 条", .success)
+        }
+        return ("自动同步：本地与云端一致", .success)
+    }
+
+    private static func claimRun() -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        if running {
+            pending = true
+            return false
+        }
+        running = true
+        return true
+    }
+
+    private static func finishRun() -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        running = false
+        let again = pending
+        pending = false
+        return again
+    }
+
+    private static func setApplying(_ value: Bool) {
+        stateLock.lock()
+        applying = value
+        stateLock.unlock()
+    }
+
+    private static func scheduleRetry() {
+        stateLock.lock()
+        let queued = retryQueued
+        if !queued { retryQueued = true }
+        stateLock.unlock()
+        guard !queued else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+            stateLock.lock()
+            retryQueued = false
+            stateLock.unlock()
+            start(delay: 0)
+        }
+    }
+
+    private static func markAttempt() {
+        var store = loadStore()
+        store.lastAttemptAt = Date()
+        saveStore(store)
+    }
+
+    private static func record(_ text: String, tone: Tone) {
+        var store = loadStore()
+        store.last = LastResult(text: text, tone: tone)
+        saveStore(store)
+        postDarwin(finishDarwinName)
+    }
+
+    private static let reloadDarwinName = "cn.kylebing.wubi86rime.userDictNeedsReload"
+    private static let finishDarwinName = "cn.kylebing.wubi86rime.autoSyncDidFinish"
+
+    // 必须是不捕获上下文的 C 回调，字符串写死，避免形成闭包捕获。
+    private static let darwinCallback: CFNotificationCallback = { _, _, name, _, _ in
+        let raw = (name?.rawValue as String?) ?? ""
+        if raw == "cn.kylebing.wubi86rime.userDictNeedsReload" {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Notification.Name("cn.kylebing.wubi86rime.userDictNeedsReload"), object: nil)
+            }
+        } else if raw == "cn.kylebing.wubi86rime.autoSyncDidFinish" {
+            DispatchQueue.main.async {
+                NotificationCenter.default.post(name: Notification.Name("cn.kylebing.wubi86rime.autoSyncDidFinish"), object: nil)
+            }
+        }
+    }
+
+    private static func startDarwinObserver() {
+        stateLock.lock()
+        let already = darwinObserving
+        if !already { darwinObserving = true }
+        stateLock.unlock()
+        guard !already else { return }
+        let center = CFNotificationCenterGetDarwinNotifyCenter()
+        CFNotificationCenterAddObserver(center, nil, darwinCallback, reloadDarwinName as CFString, nil, .deliverImmediately)
+        CFNotificationCenterAddObserver(center, nil, darwinCallback, finishDarwinName as CFString, nil, .deliverImmediately)
+    }
+
+    private static func postDarwin(_ name: String) {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName(name as CFString),
+            nil,
+            nil,
+            true
+        )
+    }
+
+    private static func acquireLock() -> FileHandle? {
+        guard let root = AppGroupPaths.containerURL else { return nil }
+        let url = root.appendingPathComponent("user-dict-sync.lock")
+        AppGroupPaths.ensureDirectories()
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: Data())
+        }
+        guard let handle = try? FileHandle(forUpdating: url) else { return nil }
+        if flock(handle.fileDescriptor, LOCK_EX | LOCK_NB) != 0 {
+            try? handle.close()
+            return nil
+        }
+        return handle
+    }
+
+    private static func loadBase() -> UserDictDocument? {
+        guard let url = baseURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return UserDictWriter.loadDocument(from: url)
+    }
+
+    private static func loadRevision() -> Int {
+        guard let url = revisionURL,
+              let text = try? String(contentsOf: url, encoding: .utf8),
+              let value = Int(text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return 0 }
+        return value
+    }
+
+    private static func saveRevision(_ revision: Int) {
+        guard let url = revisionURL, revision > 0 else { return }
+        AppGroupPaths.ensureDirectories()
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? String(revision).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    private static var revisionURL: URL? {
+        baseURL?.appendingPathExtension("rev")
+    }
+
+    private static func saveBase(_ document: UserDictDocument) throws {
+        guard let url = baseURL else { return }
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try UserDictWriter.saveDocument(document, to: url, markDeploy: false)
+    }
+
+    // 按词库路径分开快照，换目录后不沿用另一份词库的基线。
+    private static var baseURL: URL? {
+        guard let root = AppGroupPaths.containerURL else { return nil }
+        let encoded = Data(UserDictWriter.activeURL.path.utf8).base64EncodedString()
+            .replacingOccurrences(of: "/", with: "_")
+        return root
+            .appendingPathComponent("sync-base", isDirectory: true)
+            .appendingPathComponent(encoded + ".yaml")
+    }
+
+    private static var storeURL: URL? {
+        AppGroupPaths.containerURL?.appendingPathComponent("user-dict-auto-sync.json")
+    }
+
+    private static func loadStore() -> Store {
+        guard let url = storeURL,
+              let data = try? Data(contentsOf: url),
+              let store = try? JSONDecoder().decode(Store.self, from: data) else {
+            return Store()
+        }
+        return store
+    }
+
+    private static func saveStore(_ store: Store) {
+        guard let url = storeURL, let data = try? JSONEncoder().encode(store) else { return }
+        AppGroupPaths.ensureDirectories()
+        try? data.write(to: url, options: .atomic)
+    }
+}
