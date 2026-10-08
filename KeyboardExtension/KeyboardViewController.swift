@@ -29,6 +29,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var specialCandidateCount = 0
     /// 标点候选。非空时候选栏展示这些符号，不走 Rime。
     private var punctSymbols: [String] = []
+    /// 最近一次查过同码词的编码，词条改字时不再重复查
+    private var sameCodeLookup = ""
+    /// 标点上屏后的回字母已排进下一轮，避免同一次按键排两次
+    private var returnToLettersScheduled = false
 
     // 键盘左右边缘是按键区域，优先交给键盘处理，避免系统边缘手势延迟回删等按键
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
@@ -81,9 +85,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         syncKeyboardHeight()
     }
 
-    /// 保持宿主与键盘内容均为固定高度，内容底对齐避免唤起时纵向拉伸
+    /// 保持宿主与键盘内容同高，内容底对齐避免唤起时纵向拉伸。同码列表出现时整块加高。
     private func syncKeyboardHeight() {
-        let target = SystemLikeKeyboardView.preferredHeight
+        let target = keyboardView.contentHeight
         if heightConstraint?.constant != target {
             heightConstraint?.constant = target
         }
@@ -321,6 +325,17 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         deleteRepeatCount = 0
     }
 
+    func keyboardView(_ view: SystemLikeKeyboardView, didChangeContentHeight height: CGFloat) {
+        guard heightConstraint?.constant != height || keyboardHeightConstraint?.constant != height else { return }
+        heightConstraint?.constant = height
+        keyboardHeightConstraint?.constant = height
+        // 只加高键盘自身，按键仍是原来的高度，列表出现在键区上方
+        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+            self.view.layoutIfNeeded()
+            self.view.superview?.layoutIfNeeded()
+        }
+    }
+
     func keyboardView(_ view: SystemLikeKeyboardView, didMoveCursorBy offset: Int) {
         if keyboardView.isPickingRecentHanzi { return }
         // 有未上屏编码时先清空，再移光标
@@ -378,12 +393,6 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
         let onNumOrSym = keyboardView.page == .numbers || keyboardView.page == .symbols
         let isDigit = text.count == 1 && text.unicodeScalars.first.map { CharacterSet.decimalDigits.contains($0) } == true
-        // 标点、符号上屏后回到字母页；数字留在当前 123 / 符号页
-        defer {
-            if onNumOrSym, !isDigit {
-                keyboardView.setPage(.letters)
-            }
-        }
         // 造词改编码：字母直接写入编码（最多 4 位），不进 Rime
         if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
             clearCompositionIfNeeded()
@@ -396,6 +405,10 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
                 keyboardView.appendAddWordText(text)
             } else {
                 insertIntoHost(text)
+            }
+            // 标点、符号这一下已经上屏，再回字母；数字留在 123 / 符号页
+            if onNumOrSym, !isDigit {
+                scheduleReturnToLetters()
             }
             return
         }
@@ -424,9 +437,13 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             } else {
                 insertIntoHost(upper)
             }
+            if onNumOrSym, !isDigit {
+                scheduleReturnToLetters()
+            }
             return
         }
         // 未组字时标点走与 Mac 相同的方案；组字中仍交给 Rime，避免打断选词。
+        // 多项标点先留在当前页，等选完再回字母。
         if shouldApplyPunctuation(text) {
             applyPunctuation(text)
             return
@@ -437,6 +454,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
                 keyboardView.appendAddWordText(text)
             } else {
                 insertIntoHost(text)
+            }
+            if onNumOrSym, !isDigit {
+                scheduleReturnToLetters()
             }
             return
         }
@@ -449,6 +469,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if scalar.isASCII, code >= 32, code < 127 {
             _ = engine.processKey(code, modifiers: 0)
             consumeCommit()
+            if onNumOrSym, !isDigit {
+                scheduleReturnToLetters()
+            }
             return
         }
         // 非 ASCII（如 € £ ¥）直接上屏
@@ -456,6 +479,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             keyboardView.appendAddWordText(text)
         } else {
             insertIntoHost(text)
+        }
+        if onNumOrSym, !isDigit {
+            scheduleReturnToLetters()
         }
     }
 
@@ -505,8 +531,22 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         let leaveSymbolPage = keyboardView.page == .numbers || keyboardView.page == .symbols
         insertCommittedText(text)
         refreshCandidates()
+        // 等这一下按键结束再换页，避免按下时拆掉符号键
         if leaveSymbolPage {
-            keyboardView.setPage(.letters)
+            scheduleReturnToLetters()
+        }
+    }
+
+    // 标点、符号上屏后回到字母；数字不走这里
+    private func scheduleReturnToLetters() {
+        guard keyboardView.page == .numbers || keyboardView.page == .symbols else { return }
+        guard !returnToLettersScheduled else { return }
+        returnToLettersScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.returnToLettersScheduled = false
+            guard self.keyboardView.page == .numbers || self.keyboardView.page == .symbols else { return }
+            self.keyboardView.setPage(.letters)
         }
     }
 
@@ -703,6 +743,23 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         if editingCode {
             clearCompositionIfNeeded()
         }
+    }
+
+    func keyboardViewDidChangeAddWordContent(_ view: SystemLikeKeyboardView) {
+        guard view.isAddWordMode else {
+            sameCodeLookup = ""
+            view.setSameCodeEntries([], highlight: "", visible: false)
+            return
+        }
+        let code = view.addWordCode
+        // 只改词条时编码没变，高亮正在写的那条即可
+        if code == sameCodeLookup {
+            view.updateSameCodeHighlight(view.addWordText)
+            return
+        }
+        sameCodeLookup = code
+        let entries = (engineStarted && !code.isEmpty) ? engine.lookupTexts(forCode: code) : []
+        view.setSameCodeEntries(entries, highlight: view.addWordText, visible: !code.isEmpty)
     }
 
     private func saveAddWordIfPossible() {

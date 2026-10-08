@@ -68,6 +68,11 @@ final class RimeEngineLibrime: RimeEngine {
         bridge.allCandidates().map(\.text)
     }
 
+    // 造词时查同编码词条，不碰当前组字会话
+    func lookupTexts(forCode code: String) -> [String] {
+        bridge.lookupTexts(forCode: code)
+    }
+
     func redeploy() -> Bool {
         bridge.deploy()
     }

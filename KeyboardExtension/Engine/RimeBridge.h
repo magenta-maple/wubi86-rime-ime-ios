@@ -39,6 +39,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable RimeContextSnapshot *)currentContext;
 /// 拉取当前输入的全部候选（跨页）
 - (NSArray<RimeCandidateInfo *> *)allCandidates;
+/// 独立会话按编码查词，不改当前输入。四码唯一时读自动上屏结果。
+- (NSArray<NSString *> *)lookupTextsForCode:(NSString *)code;
 - (BOOL)deploy;
 - (void)syncUserData;
 

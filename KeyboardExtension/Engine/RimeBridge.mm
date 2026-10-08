@@ -12,6 +12,8 @@
 @interface RimeBridge ()
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) RimeSessionId sessionId;
+// 查同码词用，避免四码自动上屏打断正在输入的会话
+@property (nonatomic, assign) RimeSessionId lookupSessionId;
 @property (nonatomic, assign) RimeApi *api;
 @property (nonatomic, copy) NSString *userDataDir;
 @end
@@ -102,6 +104,7 @@
 
 - (void)shutdown {
     if (!_api || !_started) { return; }
+    [self destroyLookupSession];
     if (_sessionId) {
         _api->destroy_session(_sessionId);
         _sessionId = 0;
@@ -173,6 +176,75 @@
     return list;
 }
 
+- (void)destroyLookupSession {
+    if (_lookupSessionId && _api) {
+        _api->destroy_session(_lookupSessionId);
+    }
+    _lookupSessionId = 0;
+}
+
+- (RimeSessionId)ensureLookupSession {
+    if (_lookupSessionId) { return _lookupSessionId; }
+    if (!_started || !_api) { return 0; }
+    _lookupSessionId = _api->create_session();
+    if (_lookupSessionId) {
+        _api->select_schema(_lookupSessionId, "wubi86_jidian");
+    }
+    return _lookupSessionId;
+}
+
+// 把自动上屏的词收进列表，并清掉 commit，避免下一码重复读到
+- (void)appendCommitFromSession:(RimeSessionId)sid
+                          texts:(NSMutableArray<NSString *> *)texts
+                           seen:(NSMutableSet<NSString *> *)seen {
+    RIME_STRUCT(RimeCommit, commit);
+    if (!_api->get_commit(sid, &commit)) { return; }
+    if (commit.text) {
+        NSString *text = [NSString stringWithUTF8String:commit.text];
+        if (text.length > 0 && ![seen containsObject:text]) {
+            [seen addObject:text];
+            [texts addObject:text];
+        }
+    }
+    _api->free_commit(&commit);
+}
+
+- (NSArray<NSString *> *)lookupTextsForCode:(NSString *)code {
+    if (!_started || !_api || code.length == 0) { return @[]; }
+    RimeSessionId sid = [self ensureLookupSession];
+    if (!sid) { return @[]; }
+    _api->clear_composition(sid);
+
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    NSMutableSet<NSString *> *seen = [NSMutableSet set];
+    NSString *lower = code.lowercaseString;
+    NSUInteger limit = MIN(lower.length, 4);
+    for (NSUInteger i = 0; i < limit; i++) {
+        unichar ch = [lower characterAtIndex:i];
+        if (ch < 'a' || ch > 'z') { continue; }
+        _api->process_key(sid, (int)ch, 0);
+        // 四码唯一会直接上屏，候选列表是空的，词在 commit 里
+        [self appendCommitFromSession:sid texts:texts seen:seen];
+    }
+
+    if (_api->candidate_list_begin) {
+        RimeCandidateListIterator it = {0};
+        if (_api->candidate_list_begin(sid, &it)) {
+            while (_api->candidate_list_next(&it)) {
+                if (!it.candidate.text) { continue; }
+                NSString *text = [NSString stringWithUTF8String:it.candidate.text];
+                if (text.length == 0 || [seen containsObject:text]) { continue; }
+                [seen addObject:text];
+                [texts addObject:text];
+                if (texts.count >= 80) { break; }
+            }
+            _api->candidate_list_end(&it);
+        }
+    }
+    _api->clear_composition(sid);
+    return texts;
+}
+
 - (RimeContextSnapshot *)currentContext {
     if (!_started || !_sessionId) { return nil; }
 
@@ -238,6 +310,8 @@
         ok = _api->deploy();
     }
 
+    // 词库更新后丢掉查词会话，下次按新表重建
+    [self destroyLookupSession];
     if (_sessionId) {
         _api->destroy_session(_sessionId);
         _sessionId = 0;

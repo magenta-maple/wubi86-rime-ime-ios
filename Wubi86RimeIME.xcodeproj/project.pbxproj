@@ -45,6 +45,7 @@
 		C586428A215049E7B8844733 /* Rime in Resources */ = {isa = PBXBuildFile; fileRef = F751E264E83646F491DD382D /* Rime */; };
 		EC0F56113F33418299E47969 /* AddWordPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DB1C791719694EC1A47699BA /* AddWordPanelView.swift */; };
 		039EAADE7CF642ACA09AB0D5 /* CandidateExpandPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */; };
+		A1SAMECODEBUILD0000001 /* SameCodeEntriesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1SAMECODEFILE00000001 /* SameCodeEntriesView.swift */; };
 		C1WUBIENCODE000000000001 /* WubiDictEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */; };
 		C1WUBIENCODE000000000002 /* WubiDictEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */; };
 		C1MAINDICTSET00000000001 /* MainDictSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */; };
@@ -134,6 +135,7 @@
 		F751E264E83646F491DD382D /* Rime */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Rime; path = Resources/Rime; sourceTree = "<group>"; };
 		DB1C791719694EC1A47699BA /* AddWordPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddWordPanelView.swift; sourceTree = "<group>"; };
 		1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidateExpandPanelView.swift; sourceTree = "<group>"; };
+		A1SAMECODEFILE00000001 /* SameCodeEntriesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SameCodeEntriesView.swift; sourceTree = "<group>"; };
 		F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WubiDictEncoder.swift; sourceTree = "<group>"; };
 		F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainDictSettingsView.swift; sourceTree = "<group>"; };
 		F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimeFileSyncView.swift; sourceTree = "<group>"; };
@@ -266,6 +268,7 @@
 				B10000000000000000000013 /* PopupPreviewView.swift */,
 				B10000000000000000000014 /* CandidateBarView.swift */,
 				1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */,
+				A1SAMECODEFILE00000001 /* SameCodeEntriesView.swift */,
 				B10000000000000000000015 /* KeyboardTheme.swift */,
 				DB1C791719694EC1A47699BA /* AddWordPanelView.swift */,
 			);
@@ -463,6 +466,7 @@
 				A10000000000000000000013 /* PopupPreviewView.swift in Sources */,
 				A10000000000000000000014 /* CandidateBarView.swift in Sources */,
 				039EAADE7CF642ACA09AB0D5 /* CandidateExpandPanelView.swift in Sources */,
+				A1SAMECODEBUILD0000001 /* SameCodeEntriesView.swift in Sources */,
 				A10000000000000000000015 /* KeyboardTheme.swift in Sources */,
 				EC0F56113F33418299E47969 /* AddWordPanelView.swift in Sources */,
 				A10000000000000000000016 /* KeyEventMapper.swift in Sources */,

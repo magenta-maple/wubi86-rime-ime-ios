@@ -8,6 +8,8 @@ protocol SystemLikeKeyboardViewDelegate: AnyObject {
     func keyboardViewDidEndDeleteRepeat(_ view: SystemLikeKeyboardView)
     /// 空格长按滑移：按字符偏移移动光标
     func keyboardView(_ view: SystemLikeKeyboardView, didMoveCursorBy offset: Int)
+    /// 同码列表面板改变高度，键盘整体加高，按键区保持原高
+    func keyboardView(_ view: SystemLikeKeyboardView, didChangeContentHeight height: CGFloat)
 }
 
 protocol SystemLikeKeyboardCandidateDelegate: AnyObject {
@@ -20,12 +22,19 @@ protocol SystemLikeKeyboardCandidateDelegate: AnyObject {
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView)
     func keyboardView(_ view: SystemLikeKeyboardView, didChangeAddWordEditingCode editingCode: Bool)
     func keyboardViewDidFinishPickingHanzi(_ view: SystemLikeKeyboardView, text: String)
+    // 造词的编码或词条变了，用来刷新同码词
+    func keyboardViewDidChangeAddWordContent(_ view: SystemLikeKeyboardView)
 }
 
 /// 仿系统三页键盘（字母 / 数字 / 符号）
 final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     // 候选栏 52 + 键区；每行键高相对原先 +1
     static let preferredHeight: CGFloat = 264
+
+    /// 按键区保持 preferredHeight，同码列表多出来的高度加在上面
+    var contentHeight: CGFloat {
+        Self.preferredHeight + max(0, sameCodeHeightConstraint?.constant ?? 0)
+    }
 
     // 开启系统按键音（配合 UIDevice.playInputClick）
     var enableInputClicksWhenVisible: Bool { true }
@@ -34,6 +43,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     weak var candidateDelegate: SystemLikeKeyboardCandidateDelegate?
 
     private let candidateBar = CandidateBarView()
+    private let sameCodePanel = SameCodeEntriesView()
+    private var sameCodeHeightConstraint: NSLayoutConstraint!
     private let rowsStack = UIStackView()
     private let popup = PopupPreviewView()
     private let expandPanel = CandidateExpandPanelView()
@@ -129,11 +140,17 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         for touch in touches {
             activeTouches.removeValue(forKey: ObjectIdentifier(touch))?.cancelRoutedTouch()
         }
+        // 系统取消触点时不会走 touchUp，没有剩余按键就把红三角收掉
+        if activeTouches.isEmpty {
+            popup.hide()
+        }
     }
 
     private func cancelActiveTouches() {
         activeTouches.values.forEach { $0.cancelRoutedTouch() }
         activeTouches.removeAll()
+        // 换页会拆掉符号键；按下时记下的三角还停在旧坐标，必须一起隐藏
+        popup.hide()
     }
 
     private func setup() {
@@ -144,6 +161,11 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         candidateBar.translatesAutoresizingMaskIntoConstraints = false
         candidateBar.delegate = self
         addSubview(candidateBar)
+
+        sameCodePanel.translatesAutoresizingMaskIntoConstraints = false
+        sameCodePanel.isHidden = true
+        addSubview(sameCodePanel)
+        sameCodeHeightConstraint = sameCodePanel.heightAnchor.constraint(equalToConstant: 0)
 
         rowsStack.axis = .vertical
         // 行缝并入各键热区 inset，方块密铺无纵向盲区
@@ -166,7 +188,12 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             candidateBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             candidateBar.trailingAnchor.constraint(equalTo: trailingAnchor),
 
-            rowsStack.topAnchor.constraint(equalTo: candidateBar.bottomAnchor),
+            sameCodePanel.topAnchor.constraint(equalTo: candidateBar.bottomAnchor),
+            sameCodePanel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            sameCodePanel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            sameCodeHeightConstraint,
+
+            rowsStack.topAnchor.constraint(equalTo: sameCodePanel.bottomAnchor),
             rowsStack.leadingAnchor.constraint(equalTo: leadingAnchor),
             rowsStack.trailingAnchor.constraint(equalTo: trailingAnchor),
             rowsStack.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -187,10 +214,12 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
 
     func beginAddWord(code: String, text: String = "") {
         candidateBar.beginAddWord(code: code, text: text)
+        candidateDelegate?.keyboardViewDidChangeAddWordContent(self)
     }
 
     func endAddWord() {
         candidateBar.endAddWord()
+        candidateDelegate?.keyboardViewDidChangeAddWordContent(self)
     }
 
     func setEditingAddWordCode(_ editingCode: Bool) {
@@ -199,14 +228,37 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
 
     func appendAddWordText(_ text: String) {
         candidateBar.appendAddWordText(text)
+        candidateDelegate?.keyboardViewDidChangeAddWordContent(self)
     }
 
     func appendAddWordCode(_ text: String) {
         candidateBar.appendAddWordCode(text)
+        candidateDelegate?.keyboardViewDidChangeAddWordContent(self)
     }
 
     func deleteAddWordBackward() {
         candidateBar.deleteAddWordBackward()
+        candidateDelegate?.keyboardViewDidChangeAddWordContent(self)
+    }
+
+    // 同码词放在按键上方，由宿主把整块键盘加高，键面尺寸不变
+    func setSameCodeEntries(_ entries: [String], highlight: String, visible: Bool) {
+        sameCodePanel.update(entries: entries, highlight: highlight, visible: visible)
+        applySameCodePanelHeight(sameCodePanel.preferredHeight)
+    }
+
+    func updateSameCodeHighlight(_ text: String) {
+        sameCodePanel.updateHighlight(text)
+    }
+
+    private func applySameCodePanelHeight(_ height: CGFloat) {
+        guard sameCodeHeightConstraint.constant != height else {
+            sameCodePanel.isHidden = height <= 0
+            return
+        }
+        sameCodePanel.isHidden = height <= 0
+        sameCodeHeightConstraint.constant = height
+        delegate?.keyboardView(self, didChangeContentHeight: contentHeight)
     }
 
     func setRecentHanziAvailable(_ available: Bool) {
@@ -258,6 +310,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         theme = KeyboardTheme.current(style: traits.userInterfaceStyle)
         backgroundColor = theme.background
         candidateBar.apply(theme: theme)
+        sameCodePanel.apply(theme: theme)
         popup.apply(theme: theme)
         expandPanel.apply(theme: theme)
         keyViews.forEach { $0.apply(theme: theme) }
@@ -265,6 +318,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     }
 
     func setPage(_ page: KeyboardPage) {
+        guard self.page != page else { return }
         self.page = page
         if page != .letters {
             isShifted = false
