@@ -33,6 +33,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var sameCodeLookup = ""
     /// 标点上屏后的回字母已排进下一轮，避免同一次按键排两次
     private var returnToLettersScheduled = false
+    // 宿主读不到光标前文字时，用最近上屏的字符判断数字后的半角标点。
+    private var caretTail = ""
 
     // 键盘左右边缘是按键区域，优先交给键盘处理，避免系统边缘手势延迟回删等按键
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
@@ -261,6 +263,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             keyboardView.setRecentHanziAvailable(true)
         }
         textProxy.insertText(text)
+        noteTailAppend(text)
     }
 
     /// 上屏：造词模式写入词条缓冲区，否则写入宿主
@@ -344,6 +347,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             refreshCandidates()
         }
         textProxy.adjustTextPosition(by: offset)
+        caretTail = ""
         feedback.cursorStep()
     }
 
@@ -509,6 +513,15 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     private func applyPunctuation(_ key: String) {
         let symbols = PunctuationPrefs.symbols(for: key)
         let mode = PunctuationPrefs.mode(for: key)
+        // 数字后的半角标点直接上屏，不走候选列表。
+        if let decision = halfWidthPunctuationDecision(primary: symbols.first ?? key) {
+            commitPunctuation(
+                decision.text,
+                replacingPrevious: decision.replacePrevious,
+                stayOnNumberPage: staysOnNumberPage(key: key, replacingPrevious: decision.replacePrevious)
+            )
+            return
+        }
         // 造词面板占着候选栏，多项也直接写入第一项。
         if mode == .direct || keyboardView.isAddWordMode {
             commitPunctuation(symbols.first ?? key)
@@ -526,15 +539,98 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         keyboardView.updateCandidates(preedit: "", texts: symbols)
     }
 
-    private func commitPunctuation(_ text: String) {
+    private func commitPunctuation(
+        _ text: String,
+        replacingPrevious: Bool = false,
+        stayOnNumberPage: Bool = false
+    ) {
         punctSymbols = []
         let leaveSymbolPage = keyboardView.page == .numbers || keyboardView.page == .symbols
-        insertCommittedText(text)
+        if replacingPrevious {
+            replacePreviousCharacter(with: text)
+        } else {
+            insertCommittedText(text)
+        }
         refreshCandidates()
-        // 等这一下按键结束再换页，避免按下时拆掉符号键
-        if leaveSymbolPage {
+        // 等这一下按键结束再换页，避免按下时拆掉符号键。数字后的「.」「:」留在数字页。
+        if leaveSymbolPage, !stayOnNumberPage {
             scheduleReturnToLetters()
         }
+    }
+
+    // 数字键盘上，数字后面的半角点、冒号还要继续输入，不切回字母。
+    private func staysOnNumberPage(key: String, replacingPrevious: Bool) -> Bool {
+        guard keyboardView.page == .numbers, !replacingPrevious else { return false }
+        return key == "." || key == ":"
+    }
+
+    private struct PunctuationCommit {
+        let text: String
+        let replacePrevious: Bool
+    }
+
+    // 紧挨着数字时，第一次上屏半角；再按一次，把这个半角换回中文标点。
+    // 句号是「.」，逗号是「,」，冒号是「:」。
+    private func halfWidthPunctuationDecision(primary: String) -> PunctuationCommit? {
+        let rules: [(chinese: String, ascii: String)] = [
+            ("。", "."),
+            ("，", ","),
+            ("：", ":")
+        ]
+        guard let rule = rules.first(where: { $0.chinese == primary }) else { return nil }
+        guard let prefix = contextBeforeCaret(limit: 2), let last = prefix.last else { return nil }
+        if isPlainDigit(last) {
+            return PunctuationCommit(text: rule.ascii, replacePrevious: false)
+        }
+        // 半角标点紧挨着数字时，再按同一个键换回中文。
+        if String(last) == rule.ascii, prefix.count >= 2 {
+            let previous = prefix[prefix.index(prefix.endIndex, offsetBy: -2)]
+            if isPlainDigit(previous) {
+                return PunctuationCommit(text: rule.chinese, replacePrevious: true)
+            }
+        }
+        return nil
+    }
+
+    // 造词时看词条末尾；否则看宿主光标前的文字。有选区时不改写。
+    private func contextBeforeCaret(limit: Int) -> String? {
+        if keyboardView.isAddWordMode, !keyboardView.isEditingAddWordCode {
+            return String(keyboardView.addWordText.suffix(limit))
+        }
+        if let selected = textDocumentProxy.selectedText, !selected.isEmpty {
+            return nil
+        }
+        if let before = textDocumentProxy.documentContextBeforeInput {
+            caretTail = String(before.suffix(8))
+            return String(before.suffix(limit))
+        }
+        guard !caretTail.isEmpty else { return nil }
+        return String(caretTail.suffix(limit))
+    }
+
+    private func isPlainDigit(_ ch: Character) -> Bool {
+        (ch >= "0" && ch <= "9") || (ch >= "０" && ch <= "９")
+    }
+
+    // 删掉光标前一个字再写入，用来把半角标点换成中文。
+    private func replacePreviousCharacter(with text: String) {
+        if keyboardView.isAddWordMode, !keyboardView.isEditingAddWordCode {
+            keyboardView.deleteAddWordBackward()
+            insertCommittedText(text)
+            return
+        }
+        textProxy.deleteBackward()
+        noteTailDeleteBackward()
+        insertIntoHost(text)
+    }
+
+    private func noteTailAppend(_ string: String) {
+        guard !string.isEmpty else { return }
+        caretTail = String((caretTail + string).suffix(8))
+    }
+
+    private func noteTailDeleteBackward() {
+        if !caretTail.isEmpty { caretTail.removeLast() }
     }
 
     // 标点、符号上屏后回到字母；数字不走这里
@@ -646,6 +742,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             keyboardView.deleteAddWordBackward()
         } else {
             textProxy.deleteBackward()
+            noteTailDeleteBackward()
         }
     }
 }
