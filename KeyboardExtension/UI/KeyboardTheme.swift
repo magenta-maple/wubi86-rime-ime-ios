@@ -1,5 +1,17 @@
 import UIKit
 
+extension UIScrollView {
+    // iOS 26 起滚动边缘默认是柔化模糊。候选栏只有一行高，上下两层会叠在字上，看起来整段发糊。
+    func disableScrollEdgeBlur() {
+        if #available(iOS 26.0, *) {
+            topEdgeEffect.isHidden = true
+            bottomEdgeEffect.isHidden = true
+            leftEdgeEffect.isHidden = true
+            rightEdgeEffect.isHidden = true
+        }
+    }
+}
+
 /// 仿系统键盘：面板不涂自定义色，露出系统键盘材质；键面用系统语义色
 struct KeyboardTheme {
     /// 品牌默认强调色 #F95353（按键按下三角等）

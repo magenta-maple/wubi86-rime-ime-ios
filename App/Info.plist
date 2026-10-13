@@ -17,9 +17,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.1</string>
+	<string>1.0.2</string>
 	<key>CFBundleVersion</key>
-	<string>2</string>
+	<string>3</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -45,6 +45,7 @@
 	<array>
 		<string>prefs</string>
 		<string>App-prefs</string>
+		<string>settings-navigation</string>
 	</array>
 	<!-- iPad 多任务要求声明全部四个方向 -->
 	<key>UISupportedInterfaceOrientations</key>

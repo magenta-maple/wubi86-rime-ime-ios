@@ -18,6 +18,9 @@ protocol SystemLikeKeyboardCandidateDelegate: AnyObject {
     func keyboardView(_ view: SystemLikeKeyboardView, didSelectExpandedCandidate index: Int)
     func keyboardViewDidTapCode(_ view: SystemLikeKeyboardView)
     func keyboardViewDidTapAddWord(_ view: SystemLikeKeyboardView)
+    func keyboardViewDidTapRankCandidates(_ view: SystemLikeKeyboardView)
+    func keyboardView(_ view: SystemLikeKeyboardView, didReorderCandidateFrom source: Int, to target: Int)
+    func keyboardViewDidFinishRanking(_ view: SystemLikeKeyboardView)
     func keyboardViewDidCancelAddWord(_ view: SystemLikeKeyboardView)
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView)
     func keyboardView(_ view: SystemLikeKeyboardView, didChangeAddWordEditingCode editingCode: Bool)
@@ -48,6 +51,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     private let rowsStack = UIStackView()
     private let popup = PopupPreviewView()
     private let expandPanel = CandidateExpandPanelView()
+    private let rankPanel = CandidateRankPanelView()
     private var theme = KeyboardTheme.current(style: .light)
 
     private(set) var page: KeyboardPage = .letters
@@ -83,7 +87,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     /// 键区强制由根视图接收，避免透明子视图/键帽层级产生命中差异
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard self.point(inside: point, with: event) else { return nil }
-        if !expandPanel.isHidden {
+        if !expandPanel.isHidden || !rankPanel.isHidden {
             return super.hitTest(point, with: event)
         }
 
@@ -182,6 +186,11 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         expandPanel.delegate = self
         addSubview(expandPanel)
 
+        rankPanel.translatesAutoresizingMaskIntoConstraints = false
+        rankPanel.isHidden = true
+        rankPanel.delegate = self
+        addSubview(rankPanel)
+
         NSLayoutConstraint.activate([
             // 顶边贴齐，避免圆角区域内露出另一截色带
             candidateBar.topAnchor.constraint(equalTo: topAnchor),
@@ -201,7 +210,12 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             expandPanel.topAnchor.constraint(equalTo: candidateBar.bottomAnchor),
             expandPanel.leadingAnchor.constraint(equalTo: leadingAnchor),
             expandPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
-            expandPanel.bottomAnchor.constraint(equalTo: bottomAnchor)
+            expandPanel.bottomAnchor.constraint(equalTo: bottomAnchor),
+
+            rankPanel.topAnchor.constraint(equalTo: candidateBar.bottomAnchor),
+            rankPanel.leadingAnchor.constraint(equalTo: leadingAnchor),
+            rankPanel.trailingAnchor.constraint(equalTo: trailingAnchor),
+            rankPanel.bottomAnchor.constraint(equalTo: bottomAnchor)
         ])
 
         // 候选栏英文提示与当前模式同步
@@ -305,6 +319,28 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     }
 
     var isExpandPanelVisible: Bool { !expandPanel.isHidden }
+    var isRankPanelVisible: Bool { !rankPanel.isHidden }
+
+    func setCandidateRankAvailable(_ available: Bool) {
+        candidateBar.setCandidateRankAvailable(available)
+    }
+
+    // 盖住按键区。权重还在读的时候先显示编码。
+    func showRankPanel(code: String) {
+        hideExpandPanel()
+        rankPanel.apply(theme: theme)
+        rankPanel.showLoading(code: code)
+        rankPanel.isHidden = false
+        bringSubviewToFront(rankPanel)
+    }
+
+    func updateRankPanel(rows: [CandidateRankDisplay], status: String, tone: CandidateRankPanelView.StatusTone) {
+        rankPanel.show(rows: rows, status: status, tone: tone)
+    }
+
+    func hideRankPanel() {
+        rankPanel.isHidden = true
+    }
 
     func applyTraitCollection(_ traits: UITraitCollection) {
         theme = KeyboardTheme.current(style: traits.userInterfaceStyle)
@@ -313,6 +349,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         sameCodePanel.apply(theme: theme)
         popup.apply(theme: theme)
         expandPanel.apply(theme: theme)
+        rankPanel.apply(theme: theme)
         keyViews.forEach { $0.apply(theme: theme) }
         candidateBar.setEnglishMode(isEnglishMode)
     }
@@ -792,6 +829,11 @@ extension SystemLikeKeyboardView: CandidateBarViewDelegate {
         candidateDelegate?.keyboardViewDidTapAddWord(self)
     }
 
+    func candidateBarDidTapRank(_ bar: CandidateBarView) {
+        hideExpandPanel()
+        candidateDelegate?.keyboardViewDidTapRankCandidates(self)
+    }
+
     func candidateBarDidCancelAddWord(_ bar: CandidateBarView) {
         hideExpandPanel()
         candidateDelegate?.keyboardViewDidCancelAddWord(self)
@@ -818,5 +860,15 @@ extension SystemLikeKeyboardView: CandidateExpandPanelDelegate {
 
     func expandPanelDidClose(_ panel: CandidateExpandPanelView) {
         hideExpandPanel()
+    }
+}
+
+extension SystemLikeKeyboardView: CandidateRankPanelDelegate {
+    func rankPanel(_ panel: CandidateRankPanelView, didDropFrom source: Int, to target: Int) {
+        candidateDelegate?.keyboardView(self, didReorderCandidateFrom: source, to: target)
+    }
+
+    func rankPanelDidFinish(_ panel: CandidateRankPanelView) {
+        candidateDelegate?.keyboardViewDidFinishRanking(self)
     }
 }

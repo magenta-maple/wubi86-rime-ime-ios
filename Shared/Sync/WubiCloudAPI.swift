@@ -42,6 +42,20 @@ enum WubiCloudAPI {
         let nickname: String?
         /// portal-go 返回 JWT
         let token: String
+        let avatar: String?
+
+        enum CodingKeys: String, CodingKey {
+            case uid, email, nickname, token, avatar
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            uid = try c.decode(Int.self, forKey: .uid)
+            email = try c.decodeIfPresent(String.self, forKey: .email)
+            nickname = try c.decodeIfPresent(String.self, forKey: .nickname)
+            token = try c.decode(String.self, forKey: .token)
+            avatar = try c.decodeIfPresent(String.self, forKey: .avatar)
+        }
     }
 
     /// POST user/login；成功后写入 WubiCloudConfig.userInfo（含 data.token）
@@ -66,11 +80,53 @@ enum WubiCloudAPI {
             uid: login.uid,
             email: login.email ?? email,
             nickname: login.nickname ?? "",
-            token: login.token
+            token: login.token,
+            avatar: login.avatar ?? ""
         )
         WubiCloudConfig.baseURL = baseURL
         WubiCloudConfig.userInfo = info
         return info
+    }
+
+    // MARK: - Avatar
+
+    private struct AvatarData: Decodable {
+        let avatar: String?
+    }
+
+    // GET user/avatar?email= 公开接口，返回头像地址。
+    static func fetchAvatar(email: String, baseURL: String = WubiCloudConfig.baseURL) async throws -> String {
+        let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        var components = URLComponents(url: try makeURL(base: baseURL, path: "user/avatar"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "email", value: trimmed)]
+        guard let url = components?.url else { throw APIError.invalidURL }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validateHTTP(response)
+        let envelope = try JSONDecoder().decode(Envelope<AvatarData>.self, from: data)
+        guard envelope.success else {
+            throw APIError.serverMessage(envelope.message ?? "读取头像失败")
+        }
+        return envelope.data?.avatar ?? ""
+    }
+
+    // 已登录时刷新本地头像地址，失败则保留原来的。请求返回前若已退出，不再把旧 token 写回去。
+    @discardableResult
+    static func refreshStoredAvatar() async -> String {
+        guard let info = WubiCloudConfig.userInfo, info.isLoggedIn, !info.email.isEmpty else { return "" }
+        guard let url = try? await fetchAvatar(email: info.email), !url.isEmpty else {
+            return WubiCloudConfig.userInfo?.avatar ?? ""
+        }
+        guard var latest = WubiCloudConfig.userInfo, latest.isLoggedIn, latest.uid == info.uid else {
+            return ""
+        }
+        if latest.avatar != url {
+            latest.avatar = url
+            WubiCloudConfig.userInfo = latest
+        }
+        return url
     }
 
     // MARK: - Dict pull / push

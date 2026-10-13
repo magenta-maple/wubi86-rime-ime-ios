@@ -68,6 +68,11 @@
 		A1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift */; };
 		A1AUTOSYNC0000000000001 /* UserDictAutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */; };
 		A1AUTOSYNC0000000000002 /* UserDictAutoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */; };
+		A1RANKWT0000000000001 /* CandidateRankWeight.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1RANKWT0000000000001 /* CandidateRankWeight.swift */; };
+		A1RANKWT0000000000002 /* CandidateRankWeight.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1RANKWT0000000000001 /* CandidateRankWeight.swift */; };
+		A1LEXIDX0000000000001 /* DictLexiconIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1LEXIDX0000000000001 /* DictLexiconIndex.swift */; };
+		A1LEXIDX0000000000002 /* DictLexiconIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1LEXIDX0000000000001 /* DictLexiconIndex.swift */; };
+		A1RANKPN0000000000001 /* CandidateRankPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1RANKPN0000000000001 /* CandidateRankPanelView.swift */; };
 		A1CLOUDKB00000000000003 /* WubiCloudConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift */; };
 		A1CLOUDKB00000000000004 /* WubiCloudAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift */; };
 		A1CLOUDKB00000000000005 /* DictSyncDiff.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000005 /* DictSyncDiff.swift */; };
@@ -157,6 +162,9 @@
 		B1PUNCTPREFS00000000001 /* PunctuationPrefs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PunctuationPrefs.swift; sourceTree = "<group>"; };
 		B1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PunctuationSettingsView.swift; sourceTree = "<group>"; };
 		B1AUTOSYNC0000000000001 /* UserDictAutoSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserDictAutoSync.swift; sourceTree = "<group>"; };
+		B1RANKWT0000000000001 /* CandidateRankWeight.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidateRankWeight.swift; sourceTree = "<group>"; };
+		B1LEXIDX0000000000001 /* DictLexiconIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictLexiconIndex.swift; sourceTree = "<group>"; };
+		B1RANKPN0000000000001 /* CandidateRankPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CandidateRankPanelView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -269,6 +277,7 @@
 				B10000000000000000000014 /* CandidateBarView.swift */,
 				1F533B8ED327466EB160801A /* CandidateExpandPanelView.swift */,
 				A1SAMECODEFILE00000001 /* SameCodeEntriesView.swift */,
+				B1RANKPN0000000000001 /* CandidateRankPanelView.swift */,
 				B10000000000000000000015 /* KeyboardTheme.swift */,
 				DB1C791719694EC1A47699BA /* AddWordPanelView.swift */,
 			);
@@ -319,6 +328,8 @@
 				B10000000000000000000032 /* UserDictWriter.swift */,
 				ADCC71EEA1E442CAA671353A /* UserDictWriter+Active.swift */,
 				F1WUBIENCODE000000000001 /* WubiDictEncoder.swift */,
+				B1RANKWT0000000000001 /* CandidateRankWeight.swift */,
+				B1LEXIDX0000000000001 /* DictLexiconIndex.swift */,
 			);
 			path = Lexicon;
 			sourceTree = "<group>";
@@ -435,6 +446,8 @@
 				A10000000000000000000032 /* UserDictWriter.swift in Sources */,
 				A88A3BB3A67A4ECBB390F276 /* UserDictWriter+Active.swift in Sources */,
 				C1WUBIENCODE000000000001 /* WubiDictEncoder.swift in Sources */,
+				A1RANKWT0000000000001 /* CandidateRankWeight.swift in Sources */,
+				A1LEXIDX0000000000001 /* DictLexiconIndex.swift in Sources */,
 				C1MAINDICTSET00000000001 /* MainDictSettingsView.swift in Sources */,
 				C1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift in Sources */,
 				C1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift in Sources */,
@@ -467,6 +480,7 @@
 				A10000000000000000000014 /* CandidateBarView.swift in Sources */,
 				039EAADE7CF642ACA09AB0D5 /* CandidateExpandPanelView.swift in Sources */,
 				A1SAMECODEBUILD0000001 /* SameCodeEntriesView.swift in Sources */,
+				A1RANKPN0000000000001 /* CandidateRankPanelView.swift in Sources */,
 				A10000000000000000000015 /* KeyboardTheme.swift in Sources */,
 				EC0F56113F33418299E47969 /* AddWordPanelView.swift in Sources */,
 				A10000000000000000000016 /* KeyEventMapper.swift in Sources */,
@@ -489,6 +503,8 @@
 				A10000000000000000000042 /* UserDictWriter.swift in Sources */,
 				B6DEFB28FE1F4BD6AC39F32C /* UserDictWriter+Active.swift in Sources */,
 				C1WUBIENCODE000000000002 /* WubiDictEncoder.swift in Sources */,
+				A1RANKWT0000000000002 /* CandidateRankWeight.swift in Sources */,
+				A1LEXIDX0000000000002 /* DictLexiconIndex.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -555,7 +571,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/Wubi86RimeIME.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -569,7 +585,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -595,7 +611,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = App/Wubi86RimeIME.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -609,7 +625,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -644,7 +660,7 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = KeyboardExtension/KeyboardExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KeyboardExtension/Info.plist;
@@ -654,7 +670,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -685,7 +701,7 @@
 				);
 				CODE_SIGN_ENTITLEMENTS = KeyboardExtension/KeyboardExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KeyboardExtension/Info.plist;
@@ -695,7 +711,7 @@
 					"@executable_path/Frameworks",
 					"@executable_path/../../Frameworks",
 				);
-				MARKETING_VERSION = 1.0.1;
+				MARKETING_VERSION = 1.0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = cn.kylebing.wubi86rime.keyboard;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;

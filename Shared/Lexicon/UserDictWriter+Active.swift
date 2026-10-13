@@ -72,7 +72,7 @@ extension UserDictWriter {
             ])
         }
         document.removeEntries { $0.code == entry.code && $0.text == entry.text }
-        // 保留调用方传入的权重；自造词默认是 0
+        // 保留调用方传入的权重；自造词默认留空
         let stored = entry
         // 组内按编码序插入（对齐 addWordToDictInOrderWithGroup）
         let list = document.groups[idx].entries

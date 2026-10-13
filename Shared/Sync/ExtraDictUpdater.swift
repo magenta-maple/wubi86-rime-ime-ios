@@ -9,8 +9,15 @@ enum ExtraDictUpdater {
 
     /// 本地已有扩展词条数（解析失败则 0）
     static func localEntryCount() -> Int {
-        guard let text = try? String(contentsOf: activeURL, encoding: .utf8) else { return 0 }
-        return UserDictWriter.parseDocument(text).entryCount
+        loadLocalDocument().entryCount
+    }
+
+    // 读本地扩展词库全文，供页面按分类展示。
+    static func loadLocalDocument() -> UserDictDocument {
+        guard let text = try? String(contentsOf: activeURL, encoding: .utf8) else {
+            return UserDictDocument(isGroupMode: true, groups: [])
+        }
+        return UserDictWriter.parseDocument(text)
     }
 
     /// 将 API 词条按 category 分组，覆盖写入扩展词库并部署。added 为相对本地新增的「词+编码」数。
@@ -47,7 +54,9 @@ enum ExtraDictUpdater {
         var lastName: String?
         for item in sorted {
             let name = item.category_name
-            let entry = UserDictEntry(code: item.code, text: item.word, weight: max(0, item.weight))
+            // 线上 0 或未给权重都落成空列，不写成 0。
+            let weight: Int? = item.weight > 0 ? item.weight : nil
+            let entry = UserDictEntry(code: item.code, text: item.word, weight: weight)
             if lastName != name {
                 groups.append(UserDictGroup(name: name, entries: [entry]))
                 lastName = name
@@ -80,9 +89,9 @@ enum ExtraDictUpdater {
         let body = groups.map { group -> String in
             var block = "## \(group.name)\n"
             for entry in group.entries {
-                // 权重为 0 时省略，与线上镜像常见写法一致
-                if entry.weight > 0 {
-                    block += "\(entry.text)\t\(entry.code)\t\(entry.weight)\n"
+                // 空权重或 0 省略，与线上镜像常见写法一致
+                if let weight = entry.weight, weight > 0 {
+                    block += "\(entry.text)\t\(entry.code)\t\(weight)\n"
                 } else {
                     block += "\(entry.text)\t\(entry.code)\n"
                 }

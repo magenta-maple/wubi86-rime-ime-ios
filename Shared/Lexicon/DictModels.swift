@@ -5,10 +5,10 @@ struct UserDictEntry: Codable, Equatable, Identifiable {
     var id: String { "\(code)|\(text)" }
     var code: String
     var text: String
-    var weight: Int
+    var weight: Int?
 
-    // 自造词默认权重 0，不抬高排序
-    init(code: String, text: String, weight: Int = 0) {
+    // 自造词默认不写权重。空和显式 0 不是一回事，同步时用来判断是否一致。
+    init(code: String, text: String, weight: Int? = nil) {
         self.code = code
         self.text = text
         self.weight = weight

@@ -52,6 +52,7 @@ final class CandidateExpandPanelView: UIView {
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.alwaysBounceVertical = true
+        collectionView.disableScrollEdgeBlur()
         collectionView.register(ExpandCell.self, forCellWithReuseIdentifier: ExpandCell.reuseId)
         addSubview(collectionView)
 

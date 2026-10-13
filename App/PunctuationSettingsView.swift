@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 标点页：可改输出内容，并选择直接上屏或在候选栏里点选。与 Mac 标点页同一套默认方案。
+/// 标点页：可改输出内容，并选择直接上屏或在候选栏里点选。默认全部直接上屏第一项。
 struct PunctuationSettingsView: View {
     @State private var revision = 0
     @State private var confirmRestore = false
@@ -12,7 +12,7 @@ struct PunctuationSettingsView: View {
                     confirmRestore = true
                 }
             } footer: {
-                Text("输出内容和输出方式都会回到与 Mac 相同的半角默认方案。多项用空格分开，例如「% ％ ° ℃」。")
+                Text("输出内容和输出方式都会回到默认：每键直接上屏第一项。多项用空格分开，例如「% ％ ° ℃」。")
             }
 
             Section("按键与输出") {
@@ -31,7 +31,7 @@ struct PunctuationSettingsView: View {
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("输出内容和输出方式都会回到半角默认方案。")
+            Text("输出内容和输出方式都会回到默认，每键直接上屏第一项。")
         }
     }
 }

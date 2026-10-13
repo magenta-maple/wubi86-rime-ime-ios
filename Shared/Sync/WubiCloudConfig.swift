@@ -5,6 +5,8 @@ struct WubiCloudUserInfo: Codable, Equatable {
     var uid: Int
     var email: String
     var nickname: String
+    /// portal 用户头像地址，空则用占位图
+    var avatar: String
     /// portal-go JWT；请求头 Authorization: Bearer <token>
     var token: String
 
@@ -13,14 +15,15 @@ struct WubiCloudUserInfo: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case uid, email, nickname, token, password
+        case uid, email, nickname, token, password, avatar
     }
 
-    init(uid: Int, email: String, nickname: String, token: String) {
+    init(uid: Int, email: String, nickname: String, token: String, avatar: String = "") {
         self.uid = uid
         self.email = email
         self.nickname = nickname
         self.token = token
+        self.avatar = avatar
     }
 
     init(from decoder: Decoder) throws {
@@ -28,6 +31,7 @@ struct WubiCloudUserInfo: Codable, Equatable {
         uid = try c.decode(Int.self, forKey: .uid)
         email = try c.decodeIfPresent(String.self, forKey: .email) ?? ""
         nickname = try c.decodeIfPresent(String.self, forKey: .nickname) ?? ""
+        avatar = try c.decodeIfPresent(String.self, forKey: .avatar) ?? ""
         // 仅认 JWT token；旧版 Diary-Token 存于 password，已失效需重新登录
         if let jwt = try c.decodeIfPresent(String.self, forKey: .token), !jwt.isEmpty {
             token = jwt
@@ -41,6 +45,7 @@ struct WubiCloudUserInfo: Codable, Equatable {
         try c.encode(uid, forKey: .uid)
         try c.encode(email, forKey: .email)
         try c.encode(nickname, forKey: .nickname)
+        try c.encode(avatar, forKey: .avatar)
         try c.encode(token, forKey: .token)
     }
 }
@@ -57,17 +62,27 @@ enum WubiCloudConfig {
     private static let userInfoKey = "wubi.cloud.userInfo"
     private static let lastSyncAtKey = "wubi.cloud.lastSyncAt"
     private static let lastExtraPullAtKey = "wubi.cloud.lastExtraPullAt"
+    // 只迁一次。每次读取都迁的话，退出登录清掉 App Group 后会被 standard 里的旧 token 拷回来。
+    private static var didMigrateFromStandard = false
 
     // App 与键盘扩展不共用 standard，登录态必须放在 App Group。
     private static var defaults: UserDefaults {
         guard let suite = UserDefaults(suiteName: AppGroupPaths.appGroupId) else { return .standard }
+        migrateFromStandardIfNeeded(into: suite)
+        return suite
+    }
+
+    // 把旧版写在 standard 里的配置迁到 App Group，账号副本迁完就删。
+    private static func migrateFromStandardIfNeeded(into suite: UserDefaults) {
+        guard !didMigrateFromStandard else { return }
+        didMigrateFromStandard = true
         let standard = UserDefaults.standard
         for key in [baseURLKey, userInfoKey, lastSyncAtKey, lastExtraPullAtKey] {
             if suite.object(forKey: key) == nil, let value = standard.object(forKey: key) {
                 suite.set(value, forKey: key)
             }
         }
-        return suite
+        standard.removeObject(forKey: userInfoKey)
     }
 
     /// 保证末尾带 /
@@ -106,7 +121,10 @@ enum WubiCloudConfig {
                 defaults.set(data, forKey: userInfoKey)
             } else {
                 defaults.removeObject(forKey: userInfoKey)
+                // standard 里可能还有迁走前的旧登录，只删 App Group 会在下次读取时复活。
+                UserDefaults.standard.removeObject(forKey: userInfoKey)
             }
+            NotificationCenter.default.post(name: .wubiCloudAccountDidChange, object: nil)
         }
     }
 
@@ -150,7 +168,13 @@ enum WubiCloudConfig {
         userInfo = info
     }
 
+    // 清掉本地账号（含 JWT 和 Portal 头像路径）。
     static func logout() {
         userInfo = nil
     }
+}
+
+extension Notification.Name {
+    // 登录、退出或账号资料变化后刷新界面。
+    static let wubiCloudAccountDidChange = Notification.Name("cn.kylebing.wubi86rime.cloudAccountDidChange")
 }

@@ -33,6 +33,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var sameCodeLookup = ""
     /// 标点上屏后的回字母已排进下一轮，避免同一次按键排两次
     private var returnToLettersScheduled = false
+    // 候选排序：只改被拖动那一条的权重，关面板时再部署。
+    private var rankRows: [RankEdit] = []
+    private var rankDirty = false
+    private var rankTouchedUserDict = false
+    private var rankPreedit = ""
+    private var rankGeneration = 0
+    private var rankFinishing = false
     // 宿主读不到光标前文字时，用最近上屏的字符判断数字后的半角标点。
     private var caretTail = ""
 
@@ -70,6 +77,14 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         // 切换输入法后系统会重布高度，下一帧再校准固定高度
         DispatchQueue.main.async { [weak self] in
             self?.syncKeyboardHeight()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        // 收起键盘时把已经改过的权重部署进去。
+        if keyboardView.isRankPanelVisible {
+            finishCandidateRank()
         }
     }
 
@@ -225,6 +240,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         } else if keyboardView.isExpandPanelVisible {
             keyboardView.showExpandPanel(candidates: displayedCandidates)
         }
+        keyboardView.setCandidateRankAvailable(canRankCandidates)
     }
 
     /// 上屏编码（与 express_editor Return / commit_raw_input 一致）
@@ -352,6 +368,8 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handle(key: KeyAction) {
+        // 排序盖住按键区时不改当前编码。
+        if keyboardView.isRankPanelVisible { return }
         if keyboardView.isPickingRecentHanzi {
             handleKeyWhilePickingHanzi(key)
             return
@@ -410,8 +428,8 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             } else {
                 insertIntoHost(text)
             }
-            // 标点、符号这一下已经上屏，再回字母；数字留在 123 / 符号页
-            if onNumOrSym, !isDigit {
+            // 开关打开时，数字、标点和符号上屏后回字母。
+            if onNumOrSym {
                 scheduleReturnToLetters()
             }
             return
@@ -424,6 +442,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
                 refreshCandidates()
             }
             insertCommittedText(text)
+            scheduleReturnToLetters()
             return
         }
         // 中文 + Shift/Caps：大写字母直接上屏（Rime good_old_caps / 物理键 Shift+字母常见行为）
@@ -441,13 +460,13 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             } else {
                 insertIntoHost(upper)
             }
-            if onNumOrSym, !isDigit {
+            if onNumOrSym {
                 scheduleReturnToLetters()
             }
             return
         }
-        // 未组字时标点走与 Mac 相同的方案；组字中仍交给 Rime，避免打断选词。
-        // 多项标点先留在当前页，等选完再回字母。
+        // 未组字时标点按设置上屏，默认直接写入第一项；组字中仍交给 Rime，避免打断选词。
+        // 设为候选列表的多项标点先留在当前页，等选完再回字母。
         if shouldApplyPunctuation(text) {
             applyPunctuation(text)
             return
@@ -459,7 +478,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             } else {
                 insertIntoHost(text)
             }
-            if onNumOrSym, !isDigit {
+            if onNumOrSym {
                 scheduleReturnToLetters()
             }
             return
@@ -473,7 +492,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if scalar.isASCII, code >= 32, code < 127 {
             _ = engine.processKey(code, modifiers: 0)
             consumeCommit()
-            if onNumOrSym, !isDigit {
+            if onNumOrSym {
                 scheduleReturnToLetters()
             }
             return
@@ -484,7 +503,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         } else {
             insertIntoHost(text)
         }
-        if onNumOrSym, !isDigit {
+        if onNumOrSym {
             scheduleReturnToLetters()
         }
     }
@@ -537,6 +556,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         displayedCandidates = symbols
         keyboardView.hideExpandPanel()
         keyboardView.updateCandidates(preedit: "", texts: symbols)
+        keyboardView.setCandidateRankAvailable(false)
     }
 
     private func commitPunctuation(
@@ -633,8 +653,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if !caretTail.isEmpty { caretTail.removeLast() }
     }
 
-    // 标点、符号上屏后回到字母；数字不走这里
+    // 开关打开时，数字、标点或符号上屏后回到字母。数字页上的「.」「:」由调用方留在当前页。
     private func scheduleReturnToLetters() {
+        guard KeyboardPrefs.closesSymbolPageAfterInput else { return }
         guard keyboardView.page == .numbers || keyboardView.page == .symbols else { return }
         guard !returnToLettersScheduled else { return }
         returnToLettersScheduled = true
@@ -749,12 +770,14 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
 extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     func keyboardView(_ view: SystemLikeKeyboardView, didSelectCandidate index: Int) {
+        if view.isRankPanelVisible { return }
         feedback.tap()
         guard engineStarted else { return }
         selectDisplayedCandidate(at: index)
     }
 
     func keyboardViewDidTapExpandCandidates(_ view: SystemLikeKeyboardView) {
+        if view.isRankPanelVisible { return }
         feedback.tap()
         guard engineStarted else { return }
         if keyboardView.isExpandPanelVisible {
@@ -766,6 +789,7 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     }
 
     func keyboardView(_ view: SystemLikeKeyboardView, didSelectExpandedCandidate index: Int) {
+        if view.isRankPanelVisible { return }
         feedback.tap()
         guard engineStarted else { return }
         keyboardView.hideExpandPanel()
@@ -773,6 +797,7 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     }
 
     func keyboardViewDidTapCode(_ view: SystemLikeKeyboardView) {
+        if view.isRankPanelVisible { return }
         feedback.tap()
         // 有候选：点首位编码与点首候选一样上屏；无候选：点编码才上屏编码本身
         if !displayedCandidates.isEmpty {
@@ -785,6 +810,9 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
 
     func keyboardViewDidTapAddWord(_ view: SystemLikeKeyboardView) {
         feedback.tap()
+        if view.isRankPanelVisible {
+            finishCandidateRank()
+        }
         // 有编码仍走原来的造词；没编码但记过汉字时，先滑选再造词
         if !lastPreedit.isEmpty {
             startAddWordFromCurrentContext()
@@ -842,6 +870,24 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         }
     }
 
+    func keyboardViewDidTapRankCandidates(_ view: SystemLikeKeyboardView) {
+        feedback.tap()
+        if view.isRankPanelVisible {
+            finishCandidateRank()
+            return
+        }
+        beginCandidateRank()
+    }
+
+    func keyboardView(_ view: SystemLikeKeyboardView, didReorderCandidateFrom source: Int, to target: Int) {
+        applyRankDrop(from: source, to: target)
+    }
+
+    func keyboardViewDidFinishRanking(_ view: SystemLikeKeyboardView) {
+        feedback.tap()
+        finishCandidateRank()
+    }
+
     func keyboardViewDidChangeAddWordContent(_ view: SystemLikeKeyboardView) {
         guard view.isAddWordMode else {
             sameCodeLookup = ""
@@ -857,6 +903,152 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         sameCodeLookup = code
         let entries = (engineStarted && !code.isEmpty) ? engine.lookupTexts(forCode: code) : []
         view.setSameCodeEntries(entries, highlight: view.addWordText, visible: !code.isEmpty)
+    }
+
+    // 两个及以上五笔候选才排序。标点、日期时间和拼音反查的顺序不由权重决定。
+    private var canRankCandidates: Bool {
+        guard punctSymbols.isEmpty, specialCandidateCount == 0 else { return false }
+        guard !keyboardView.isEnglishMode, !keyboardView.isAddWordMode, !keyboardView.isPickingRecentHanzi else { return false }
+        guard displayedCandidates.count >= 2, !lastPreedit.isEmpty else { return false }
+        if DateTimeCandidates.candidates(for: lastPreedit) != nil { return false }
+        let compact = lastPreedit.lowercased().filter { $0.isASCII && ($0.isLetter || $0 == "'") }
+        if compact.range(of: #"^z[a-z]*'?$"#, options: .regularExpression) != nil { return false }
+        return true
+    }
+
+    // 先盖住按键区，再在后台对上词库权重。
+    private func beginCandidateRank() {
+        guard canRankCandidates else { return }
+        rankFinishing = false
+        rankDirty = false
+        rankTouchedUserDict = false
+        rankRows = []
+        rankPreedit = lastPreedit
+        rankGeneration += 1
+        let generation = rankGeneration
+        let preedit = lastPreedit
+        let texts = displayedCandidates.map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines)
+        }.filter { !$0.isEmpty }
+        keyboardView.showRankPanel(code: preedit)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let loaded = texts.map { text -> RankEdit in
+                let hit = DictLexiconIndex.shared.preferredHit(text: text, preedit: preedit)
+                return RankEdit(
+                    text: text,
+                    weight: hit?.weight ?? 0,
+                    hasWeight: hit?.weight != nil,
+                    hit: hit
+                )
+            }
+            DispatchQueue.main.async {
+                guard let self, generation == self.rankGeneration, self.keyboardView.isRankPanelVisible else { return }
+                self.rankRows = loaded
+                let adjustable = loaded.filter { $0.hit != nil }.count
+                if loaded.isEmpty {
+                    self.publishRankRows("没有可以排序的候选。", tone: .warning)
+                } else if adjustable == 0 {
+                    self.publishRankRows("这些候选不在词库里，不能改权重。", tone: .warning)
+                } else {
+                    self.publishRankRows("拖动一行调整顺序。幅度 \(KeyboardPrefs.candidateRankStep) 是相对旁边那条候选的权重差。", tone: .neutral)
+                }
+            }
+        }
+    }
+
+    // 松手后只改被拖动的那一条，再按新权重放回它实际会排到的位置。
+    private func applyRankDrop(from: Int, to: Int) {
+        guard rankRows.indices.contains(from), from != to else { return }
+        guard let hit = rankRows[from].hit else {
+            publishRankRows("「\(rankRows[from].text)」不在词库里，不能改权重。", tone: .warning)
+            return
+        }
+        let step = KeyboardPrefs.candidateRankStep
+        let weights = rankRows.map(\.weight)
+        guard let newWeight = CandidateRankWeight.placed(weights: weights, from: from, to: to, step: step) else {
+            return
+        }
+        let oldWeight = rankRows[from].weight
+        let hadWeight = rankRows[from].hasWeight
+        guard newWeight != oldWeight || !hadWeight else {
+            publishRankRows("幅度 \(step) 没有拉开「\(rankRows[from].text)」和旁边候选的差距。", tone: .warning)
+            return
+        }
+        let text = rankRows[from].text
+        do {
+            try DictLexiconIndex.shared.updateWeight(hit, to: newWeight)
+        } catch {
+            publishRankRows(error.localizedDescription, tone: .error)
+            return
+        }
+        if hit.fileURL.lastPathComponent == "wubi86_jidian_user.dict.yaml" {
+            rankTouchedUserDict = true
+        }
+        rankDirty = true
+        var moving = rankRows.remove(at: from)
+        moving.weight = newWeight
+        moving.hasWeight = true
+        moving.edited = true
+        let others = rankRows.map(\.weight)
+        let index = CandidateRankWeight.index(for: newWeight, among: others)
+        rankRows.insert(moving, at: index)
+        if index == to {
+            let shownOld = hadWeight ? String(oldWeight) : "无"
+            publishRankRows("「\(text)」权重 \(shownOld) → \(newWeight)。点完成后重新加载词库。", tone: .neutral)
+        } else {
+            publishRankRows("幅度 \(step) 大于和旁边候选的差距，「\(text)」现在是第 \(index + 1) 位，权重 \(newWeight)。", tone: .warning)
+        }
+    }
+
+    private func publishRankRows(_ status: String, tone: CandidateRankPanelView.StatusTone) {
+        let rows = rankRows.map { row in
+            CandidateRankDisplay(
+                text: row.text,
+                weightText: row.hasWeight ? String(row.weight) : "—",
+                adjustable: row.hit != nil,
+                edited: row.edited
+            )
+        }
+        keyboardView.updateRankPanel(rows: rows, status: status, tone: tone)
+    }
+
+    // 改过的权重已经写进码表。这里重新编译，再把原来的编码输回去。
+    private func finishCandidateRank() {
+        guard !rankFinishing else { return }
+        rankFinishing = true
+        rankGeneration += 1
+        let code = rankPreedit
+        let shouldReload = rankDirty
+        let syncUserDict = rankTouchedUserDict
+        rankDirty = false
+        rankTouchedUserDict = false
+        rankRows = []
+        rankPreedit = ""
+        keyboardView.hideRankPanel()
+        if shouldReload {
+            let ok = engine.redeploy()
+            _ = UserDictWriter.consumeNeedsDeploy()
+            if !ok {
+                UserDictWriter.markNeedsDeploy()
+            }
+            engine.clearComposition()
+            restoreComposition(code)
+        }
+        if syncUserDict {
+            UserDictAutoSync.noteLocalEdit()
+        }
+        refreshCandidates()
+        rankFinishing = false
+    }
+
+    // 部署会重建会话，把排序前的编码重新输进去。
+    private func restoreComposition(_ preedit: String) {
+        guard engineStarted else { return }
+        for scalar in preedit.unicodeScalars {
+            let value = Int32(scalar.value)
+            guard (0x20...0x7E).contains(value) else { continue }
+            _ = engine.processKey(value, modifiers: 0)
+        }
     }
 
     private func saveAddWordIfPossible() {
@@ -882,6 +1074,15 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
             refreshCandidates()
         }
     }
+}
+
+// 排序列表里的一行。hit 为空表示这字不在码表里，不能改权重。
+private struct RankEdit {
+    var text: String
+    var weight: Int
+    var hasWeight: Bool
+    var hit: DictLexiconHit?
+    var edited = false
 }
 
 // 最近上屏的汉字，最多 10 个，供无编码时滑选造词

@@ -42,6 +42,7 @@ final class SameCodeEntriesView: UIView {
         collectionView.delegate = self
         collectionView.alwaysBounceVertical = true
         collectionView.showsVerticalScrollIndicator = false
+        collectionView.disableScrollEdgeBlur()
         collectionView.register(SameCodeCell.self, forCellWithReuseIdentifier: SameCodeCell.reuseId)
         addSubview(collectionView)
 

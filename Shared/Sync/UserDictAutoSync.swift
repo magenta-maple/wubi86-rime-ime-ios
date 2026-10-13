@@ -50,11 +50,21 @@ enum UserDictAutoSync {
     static var isEnabled: Bool {
         get { loadStore().enabled }
         set {
-            var store = loadStore()
-            guard store.enabled != newValue else { return }
-            store.enabled = newValue
-            saveStore(store)
-            guard newValue else { return }
+            // 关闭时清掉上次结果，避免开关下面还留着失败提示。
+            var shouldStart = false
+            mutateStore { store in
+                guard store.enabled != newValue else { return }
+                store.enabled = newValue
+                if newValue {
+                    shouldStart = true
+                } else {
+                    store.last = nil
+                }
+            }
+            guard shouldStart else {
+                if !newValue { cancelPendingEdit() }
+                return
+            }
             start(delay: 0.3)
         }
     }
@@ -136,6 +146,14 @@ enum UserDictAutoSync {
         DispatchQueue.main.asyncAfter(deadline: .now() + localEditDelay, execute: work)
     }
 
+    // 关掉自动同步后，不再补跑已经排上的改词同步。
+    private static func cancelPendingEdit() {
+        stateLock.lock()
+        debounce?.cancel()
+        debounce = nil
+        stateLock.unlock()
+    }
+
     private static func setupIfNeeded() {
         stateLock.lock()
         let already = installed
@@ -186,8 +204,11 @@ enum UserDictAutoSync {
         defer { flock(lock.fileDescriptor, LOCK_UN); try? lock.close() }
         do {
             let outcome = try await syncBody()
+            // 用户中途关掉开关时，这轮结果不再写回。
+            guard isEnabled else { return }
             record(outcome.text, tone: outcome.tone)
         } catch {
+            guard isEnabled else { return }
             record("自动同步失败：\(error.localizedDescription)", tone: .error)
         }
     }
@@ -339,16 +360,46 @@ enum UserDictAutoSync {
     }
 
     private static func markAttempt() {
-        var store = loadStore()
-        store.lastAttemptAt = Date()
-        saveStore(store)
+        // 只改尝试时间，避免用旧快照把已关闭的开关写回去。
+        mutateStore { store in
+            guard store.enabled else { return }
+            store.lastAttemptAt = Date()
+        }
     }
 
     private static func record(_ text: String, tone: Tone) {
+        var saved = false
+        mutateStore { store in
+            guard store.enabled else { return }
+            store.last = LastResult(text: text, tone: tone)
+            saved = true
+        }
+        if saved { postDarwin(finishDarwinName) }
+    }
+
+    // 键盘和 App 会同时改这份状态，读写放在同一把锁里。
+    private static func mutateStore(_ body: (inout Store) -> Void) {
+        let handle = acquireStoreLock()
+        if let handle { flock(handle.fileDescriptor, LOCK_EX) }
+        defer {
+            if let handle {
+                flock(handle.fileDescriptor, LOCK_UN)
+                try? handle.close()
+            }
+        }
         var store = loadStore()
-        store.last = LastResult(text: text, tone: tone)
+        body(&store)
         saveStore(store)
-        postDarwin(finishDarwinName)
+    }
+
+    private static func acquireStoreLock() -> FileHandle? {
+        guard let root = AppGroupPaths.containerURL else { return nil }
+        let url = root.appendingPathComponent("user-dict-auto-sync.lock")
+        AppGroupPaths.ensureDirectories()
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: Data())
+        }
+        return try? FileHandle(forUpdating: url)
     }
 
     private static let reloadDarwinName = "cn.kylebing.wubi86rime.userDictNeedsReload"

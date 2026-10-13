@@ -13,6 +13,8 @@ enum KeyboardPrefs {
     /// 新版 5 档 0...4
     private static let hapticIntensityLevelKey = "keyboard.haptic.intensity.level"
     private static let accentHexKey = "keyboard.accent.hex"
+    private static let dismissSymbolPageKey = "keyboard.symbolPage.dismissAfterInput"
+    private static let candidateRankStepKey = "keyboard.candidateRank.step"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -94,6 +96,22 @@ enum KeyboardPrefs {
     /// 高档位用 rigid 触感，手感更「实」
     static var hapticUsesRigidStyle: Bool {
         hapticIntensityLevel >= 3
+    }
+
+    /// 数字或符号页上点下数字、标点、符号后，是否回到字母页。默认开。
+    /// 数字页上的「.」「:」仍留在当前页，方便接着输入小数和时间。
+    static var closesSymbolPageAfterInput: Bool {
+        get {
+            if defaults.object(forKey: dismissSymbolPageKey) == nil { return true }
+            return defaults.bool(forKey: dismissSymbolPageKey)
+        }
+        set { defaults.set(newValue, forKey: dismissSymbolPageKey) }
+    }
+
+    /// 候选排序时，被拖动词条相对旁边那条增减的权重。只允许 5 或 10。
+    static var candidateRankStep: Int {
+        get { defaults.integer(forKey: candidateRankStepKey) == 10 ? 10 : 5 }
+        set { defaults.set(newValue == 10 ? 10 : 5, forKey: candidateRankStepKey) }
     }
 
     /// 按键按下三角颜色（6 位 RGB hex，无 #）

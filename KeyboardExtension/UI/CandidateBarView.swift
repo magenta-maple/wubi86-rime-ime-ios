@@ -8,6 +8,8 @@ protocol CandidateBarViewDelegate: AnyObject {
     func candidateBarDidTapExpand(_ bar: CandidateBarView)
     func candidateBarDidTapCode(_ bar: CandidateBarView)
     func candidateBarDidTapAddWord(_ bar: CandidateBarView)
+    // 多个候选时打开排序。再点一次表示完成。
+    func candidateBarDidTapRank(_ bar: CandidateBarView)
     func candidateBarDidCancelAddWord(_ bar: CandidateBarView)
     func candidateBarDidSaveAddWord(_ bar: CandidateBarView)
     /// 造词焦点在编码/词条间切换
@@ -320,11 +322,13 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private let toolCapsule = UIView()
     private let toolStack = UIStackView()
     private let expandButton = UIButton(type: .system)
+    private let rankButton = UIButton(type: .system)
     private let addButton = UIButton(type: .system)
     private let cancelAddButton = UIButton(type: .system)
     private let saveAddButton = UIButton(type: .system)
     private let finishPickButton = UIButton(type: .system)
     private let dividerExpandAdd = ToolDividerView()
+    private let dividerRankAdd = ToolDividerView()
     private let dividerCancelSave = ToolDividerView()
     private let separator = UIView()
 
@@ -345,6 +349,8 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private(set) var isPickingRecentHanzi = false
     /// 没有编码时，记录里是否已有汉字（决定造词是否可点）
     private var recentHanziAvailable = false
+    /// 当前这组候选可以拖动排序时才露出「排序」
+    private var rankAvailable = false
     private var recentPickChars: [String] = []
     /// 滑选顺序；组词时按从左到右排
     private var pickedIndices: [Int] = []
@@ -451,6 +457,11 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         updateExpandIcon()
         expandButton.accessibilityLabel = "展开候选"
 
+        configureToolButton(rankButton)
+        rankButton.setTitle("排序", for: .normal)
+        rankButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        rankButton.isHidden = true
+
         configureToolButton(addButton)
         addButton.setTitle("造词", for: .normal)
         addButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
@@ -470,14 +481,17 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         finishPickButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
         finishPickButton.isHidden = true
 
-        for b in [expandButton, addButton, cancelAddButton, saveAddButton, finishPickButton] {
+        for b in [expandButton, rankButton, addButton, cancelAddButton, saveAddButton, finishPickButton] {
             b.addTarget(self, action: #selector(buttonTapped(_:)), for: .touchUpInside)
         }
 
-        // 默认工具：展开 | 造词
+        // 默认工具：展开 | 排序 | 造词。排序只在有多个可排候选时出现。
         toolStack.addArrangedSubview(expandButton)
         toolStack.addArrangedSubview(dividerExpandAdd)
+        toolStack.addArrangedSubview(rankButton)
+        toolStack.addArrangedSubview(dividerRankAdd)
         toolStack.addArrangedSubview(addButton)
+        dividerRankAdd.isHidden = true
         // 造词工具（默认隐藏）
         toolStack.addArrangedSubview(cancelAddButton)
         toolStack.addArrangedSubview(dividerCancelSave)
@@ -510,6 +524,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         collectionView.delaysContentTouches = false
         collectionView.isDirectionalLockEnabled = true
         collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.disableScrollEdgeBlur()
         collectionView.dataSource = self
         collectionView.delegate = self
         collectionView.register(CandidateBarCell.self, forCellWithReuseIdentifier: CandidateBarCell.reuseId)
@@ -586,6 +601,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
                 return expandMin
             }(),
             expandButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
+            rankButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             addButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             cancelAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
             saveAddButton.heightAnchor.constraint(equalTo: toolStack.heightAnchor),
@@ -681,9 +697,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private func applyToolCapsuleChrome() {
         toolCapsule.backgroundColor = theme.specialKeyFill.withAlphaComponent(0.55)
         let hairline = theme.keyTitle.withAlphaComponent(0.18)
-        [dividerExpandAdd, dividerCancelSave].forEach { $0.backgroundColor = hairline }
+        [dividerExpandAdd, dividerRankAdd, dividerCancelSave].forEach { $0.backgroundColor = hairline }
         let tint = theme.keyTitle
-        [expandButton, addButton, cancelAddButton, saveAddButton, finishPickButton].forEach { $0.tintColor = tint }
+        [expandButton, rankButton, addButton, cancelAddButton, saveAddButton, finishPickButton].forEach { $0.tintColor = tint }
     }
 
     func apply(theme: KeyboardTheme) {
@@ -796,6 +812,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private func applyToolMode(_ mode: CandidateToolMode) {
         expandButton.isHidden = mode != .normal
         dividerExpandAdd.isHidden = mode != .normal
+        let showRank = mode == .normal && rankAvailable
+        rankButton.isHidden = !showRank
+        dividerRankAdd.isHidden = !showRank
         addButton.isHidden = mode != .normal
 
         cancelAddButton.isHidden = mode != .addWord
@@ -822,6 +841,8 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         var width: CGFloat = 4
         if !expandButton.isHidden { width += 36 }
         if !dividerExpandAdd.isHidden { width += 1 }
+        if !rankButton.isHidden { width += titleWidth(rankButton, fallback: 48) }
+        if !dividerRankAdd.isHidden { width += 1 }
         if !addButton.isHidden { width += titleWidth(addButton, fallback: 48) }
         if !cancelAddButton.isHidden { width += titleWidth(cancelAddButton, fallback: 48) }
         if !dividerCancelSave.isHidden { width += 1 }
@@ -952,6 +973,17 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         let ok = !addWordCode.isEmpty && !addWordText.isEmpty
         saveAddButton.isEnabled = ok
         saveAddButton.alpha = ok ? 1 : 0.4
+    }
+
+    // 有两个及以上可排序候选时露出按钮；造词和滑选里先藏起来。
+    func setCandidateRankAvailable(_ available: Bool) {
+        guard rankAvailable != available else { return }
+        rankAvailable = available
+        guard !isAddWordMode, !isPickingRecentHanzi else { return }
+        rankButton.isHidden = !available
+        dividerRankAdd.isHidden = !available
+        toolCapsuleWidth.constant = measuredToolCapsuleWidth()
+        toolCapsule.invalidateIntrinsicContentSize()
     }
 
     // 无编码时，最近汉字记录非空也可以点造词
@@ -1143,6 +1175,8 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     @objc private func buttonTapped(_ sender: UIButton) {
         if sender === expandButton {
             delegate?.candidateBarDidTapExpand(self)
+        } else if sender === rankButton {
+            delegate?.candidateBarDidTapRank(self)
         } else if sender === addButton {
             delegate?.candidateBarDidTapAddWord(self)
         } else if sender === cancelAddButton {

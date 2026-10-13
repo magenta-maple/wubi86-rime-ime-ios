@@ -1,7 +1,7 @@
 import Foundation
 
 /// 对比本地与线上词库差异（对齐码表助手 DictSyncDiff.js）
-/// 唯一键：词 + 编码；权重不同视为内容变更
+/// 同一条按词 + 编码认。权重不参与认词，只用来判断这条是否一致。
 enum DictSyncDiff {
     struct WordItem: Identifiable, Equatable {
         var id: String { key }
@@ -41,7 +41,7 @@ enum DictSyncDiff {
                     key: "\(entry.text)\t\(entry.code)",
                     word: entry.text,
                     code: entry.code,
-                    priority: String(entry.weight),
+                    priority: priorityText(entry.weight),
                     groupName: groupName
                 ))
             }
@@ -110,18 +110,11 @@ enum DictSyncDiff {
                     var existingKeys = Set(result.groups[idx].entries.map { "\($0.text)\t\($0.code)" })
                     for entry in remoteGroup.entries {
                         let key = "\(entry.text)\t\(entry.code)"
-                        if existingKeys.contains(key) {
-                            // 同词同码已存在：内容不同时追加一份（与桌面端一致，留给用户去重）
-                            if let localEntry = result.groups[idx].entries.first(where: { $0.text == entry.text && $0.code == entry.code }),
-                               localEntry.weight != entry.weight {
-                                result.groups[idx].entries.append(entry)
-                                added += 1
-                            }
-                        } else {
-                            result.groups[idx].entries.append(entry)
-                            existingKeys.insert(key)
-                            added += 1
-                        }
+                        // 同词同码已是同一条。权重不同只在对比里记为不一致，不另加一条。
+                        if existingKeys.contains(key) { continue }
+                        result.groups[idx].entries.append(entry)
+                        existingKeys.insert(key)
+                        added += 1
                     }
                 } else {
                     result.groups.append(remoteGroup)
@@ -140,17 +133,11 @@ enum DictSyncDiff {
             }
             for entry in remote.allEntries {
                 let key = "\(entry.text)\t\(entry.code)"
-                if existingKeys.contains(key) {
-                    if let localEntry = result.allEntries.first(where: { $0.text == entry.text && $0.code == entry.code }),
-                       localEntry.weight != entry.weight {
-                        result.groups[0].entries.append(entry)
-                        added += 1
-                    }
-                } else {
-                    result.groups[0].entries.append(entry)
-                    existingKeys.insert(key)
-                    added += 1
-                }
+                // 同词同码已是同一条。权重不同只在对比里记为不一致，不另加一条。
+                if existingKeys.contains(key) { continue }
+                result.groups[0].entries.append(entry)
+                existingKeys.insert(key)
+                added += 1
             }
         }
         return (result, added)
@@ -283,7 +270,7 @@ enum DictSyncDiff {
                     key: key,
                     word: entry.text,
                     code: entry.code,
-                    priority: String(entry.weight),
+                    priority: priorityText(entry.weight),
                     groupName: group.name
                 )
             }
@@ -291,8 +278,20 @@ enum DictSyncDiff {
         return map
     }
 
+    // 空权重和 0 不相等。分组已写在键里，这里只比权重。
     private static func sameContent(_ lhs: WordItem, _ rhs: WordItem) -> Bool {
-        lhs.priority == rhs.priority && lhs.groupName == rhs.groupName
+        lhs.priority == rhs.priority
+    }
+
+    // 空权重记成空字符串，避免和写成 0 的行看成一样。
+    private static func priorityText(_ weight: Int?) -> String {
+        weight.map(String.init) ?? ""
+    }
+
+    private static func weightValue(_ priority: String) -> Int? {
+        let raw = priority.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        return Int(raw)
     }
 
     private static func mapsEqual(_ lhs: [String: WordItem], _ rhs: [String: WordItem]) -> Bool {
@@ -313,7 +312,7 @@ enum DictSyncDiff {
                 let key = "\(result.groups[index].name)\t\(entry.text)\t\(entry.code)"
                 guard let item = chosen[key] else { continue }
                 var updated = entry
-                updated.weight = Int(item.priority) ?? updated.weight
+                updated.weight = weightValue(item.priority)
                 kept.append(updated)
                 used.insert(key)
             }
@@ -325,7 +324,7 @@ enum DictSyncDiff {
             let entry = UserDictEntry(
                 code: item.code,
                 text: item.word,
-                weight: Int(item.priority) ?? 0
+                weight: weightValue(item.priority)
             )
             if let index = result.groups.firstIndex(where: { $0.name == item.groupName }) {
                 result.groups[index].entries.append(entry)

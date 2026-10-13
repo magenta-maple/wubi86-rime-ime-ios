@@ -24,11 +24,11 @@ struct UserLexiconView: View {
                 }
             }
             Section {
-                NavigationLink("主词库 / 自动编码") {
-                    MainDictSettingsView()
-                }
                 NavigationLink("云端词库") {
                     CloudDictSyncView()
+                }
+                NavigationLink("主词库 / 自动编码") {
+                    MainDictSettingsView()
                 }
                 Toggle("分组目录", isOn: Binding(
                     get: { document.isGroupMode },
@@ -44,7 +44,7 @@ struct UserLexiconView: View {
                 flatEntriesSection
             }
         }
-        .navigationTitle("词库管理")
+        .navigationTitle("词库")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("导出") {
@@ -377,7 +377,7 @@ private struct UserDictEntryRow: View {
             Text(entry.code)
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
-            Text("权重 \(entry.weight)")
+            Text(entry.weight.map { "权重 \($0)" } ?? "权重 —")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.tertiary)
         }

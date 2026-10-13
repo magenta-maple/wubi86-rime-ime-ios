@@ -9,6 +9,13 @@ struct CloudDictSyncView: View {
     @State private var extraIsError = false
     @State private var autoSyncOn = false
     @State private var autoSyncText: String?
+    @State private var extraDocument = UserDictDocument.empty
+    @State private var avatarURL = ""
+
+    // 相邻分类轮换颜色，名称用字色区分。
+    private static let extraCategoryColors: [Color] = [
+        .blue, .teal, .indigo, .purple, .pink, .orange, .mint, .cyan, .green, .brown
+    ]
 
     private var loggedIn: Bool { WubiCloudConfig.isLoggedIn }
     private var userLabel: String {
@@ -23,12 +30,15 @@ struct CloudDictSyncView: View {
                 NavigationLink {
                     CloudSyncSettingsView()
                 } label: {
-                    HStack {
-                        Label(loggedIn ? userLabel : "API 与登录", systemImage: loggedIn ? "person.crop.circle.fill" : "person.crop.circle")
-                        Spacer()
-                        Text(loggedIn ? "已登录" : "未登录")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 12) {
+                        CloudAccountAvatar(urlString: loggedIn ? avatarURL : "", size: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(loggedIn ? userLabel : "API 与登录")
+                            Text(loggedIn ? "已登录" : "未登录")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
                     }
                 }
             } header: {
@@ -37,15 +47,9 @@ struct CloudDictSyncView: View {
                 Text("与码表助手共用 portal 账号。")
             }
 
-            // 扩展词库：线上镜像，只拉不推
+            // 扩展词库：线上镜像，只拉不推。分类用字色和字号区分体量。
             Section {
-                LabeledContent("本地词条", value: "\(ExtraDictUpdater.localEntryCount())")
-                if let last = WubiCloudConfig.lastExtraPullAt {
-                    LabeledContent("上次更新") {
-                        Text(last, style: .relative)
-                            .foregroundStyle(.secondary)
-                    }
-                }
+                extraDictOverview
                 Button {
                     Task { await pullExtraDict() }
                 } label: {
@@ -62,12 +66,15 @@ struct CloudDictSyncView: View {
                 if let extraMessage {
                     Text(extraMessage)
                         .font(.footnote)
-                        .foregroundStyle(extraIsError ? .red : .secondary)
+                        .foregroundStyle(extraIsError ? .red : .green)
                 }
             } header: {
                 Text("扩展词库")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                    .textCase(nil)
             } footer: {
-                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步。")
+                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步。分类名称的颜色不同，字号随词条多少变化。")
             }
             .id("extra-\(refreshTick)")
 
@@ -78,7 +85,8 @@ struct CloudDictSyncView: View {
                         UserDictAutoSync.isEnabled = value
                         reloadAutoSyncStatus()
                     }
-                if let autoSyncText {
+                // 关闭后不展示上一轮结果，避免把失败提示留在开关下面。
+                if autoSyncOn, let autoSyncText {
                     Text(autoSyncText)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -166,6 +174,16 @@ struct CloudDictSyncView: View {
         .onAppear {
             refreshTick += 1
             reloadAutoSyncStatus()
+            reloadExtraOverview()
+            reloadAccountAvatar()
+            Task { await refreshAccountAvatar() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .wubiCloudAccountDidChange)) { _ in
+            reloadAccountAvatar()
+            refreshTick += 1
+        }
+        .onChange(of: refreshTick) { _ in
+            reloadExtraOverview()
         }
         .onReceive(NotificationCenter.default.publisher(for: .meifengAutoSyncDidFinish)) { _ in
             reloadAutoSyncStatus()
@@ -174,7 +192,106 @@ struct CloudDictSyncView: View {
 
     private func reloadAutoSyncStatus() {
         autoSyncOn = UserDictAutoSync.isEnabled
-        autoSyncText = UserDictAutoSync.lastResult?.text
+        autoSyncText = autoSyncOn ? UserDictAutoSync.lastResult?.text : nil
+    }
+
+    // 头像地址用本地保存的 Portal 用户 avatar 路径。
+    private func reloadAccountAvatar() {
+        avatarURL = WubiCloudConfig.isLoggedIn ? (WubiCloudConfig.userInfo?.avatar ?? "") : ""
+    }
+
+    private func refreshAccountAvatar() async {
+        let url = await WubiCloudAPI.refreshStoredAvatar()
+        guard WubiCloudConfig.isLoggedIn, !url.isEmpty else {
+            reloadAccountAvatar()
+            return
+        }
+        avatarURL = url
+    }
+
+    // 重新读本地扩展词库，刷新分类展示。
+    private func reloadExtraOverview() {
+        extraDocument = ExtraDictUpdater.loadLocalDocument()
+    }
+
+    private var extraGroups: [UserDictGroup] {
+        extraDocument.groups.filter { !$0.entries.isEmpty }
+    }
+
+    // 词条总数用大号字，分类数略小，和下面的分类标签拉开层次。
+    private var extraDictOverview: some View {
+        let groups = extraGroups
+        let maxCount = groups.map(\.entries.count).max() ?? 0
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                extraStat(value: extraDocument.entryCount, unit: "条", color: .blue, size: 32)
+                extraStat(value: groups.count, unit: "个分类", color: .teal, size: 22)
+                Spacer(minLength: 0)
+            }
+            if let last = WubiCloudConfig.lastExtraPullAt {
+                HStack(spacing: 4) {
+                    Text("上次更新")
+                    Text(last, style: .relative)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            if groups.isEmpty {
+                Text("本地还没有扩展词库，登录后可从线上拉取。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ExtraCategoryFlow(spacing: 8, lineSpacing: 8) {
+                    ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+                        extraCategoryChip(group, index: index, maxCount: maxCount)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func extraStat(value: Int, unit: String, color: Color, size: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text("\(value)")
+                .font(.system(size: size, weight: .bold, design: .rounded))
+                .foregroundStyle(color)
+                .monospacedDigit()
+            Text(unit)
+                .font(.system(size: max(12, size * 0.42), weight: .medium))
+                .foregroundStyle(color.opacity(0.8))
+        }
+    }
+
+    // 分类名用色，词条越多字号越大。
+    private func extraCategoryChip(_ group: UserDictGroup, index: Int, maxCount: Int) -> some View {
+        let color = Self.extraCategoryColors[index % Self.extraCategoryColors.count]
+        let nameSize = extraCategoryFontSize(count: group.entries.count, maxCount: maxCount)
+        return HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(group.displayName)
+                .font(.system(size: nameSize, weight: nameSize >= 17 ? .semibold : .medium))
+                .foregroundStyle(color)
+                .lineLimit(1)
+            Text("\(group.entries.count)")
+                .font(.system(size: max(11, nameSize - 3), weight: .regular, design: .rounded))
+                .foregroundStyle(color.opacity(0.72))
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(color.opacity(0.12), in: Capsule())
+    }
+
+    // 按相对词条数分四档字号，大类更醒目。
+    private func extraCategoryFontSize(count: Int, maxCount: Int) -> CGFloat {
+        guard maxCount > 0, count > 0 else { return 13 }
+        let ratio = Double(count) / Double(maxCount)
+        switch ratio {
+        case 0.45...: return 19
+        case 0.18..<0.45: return 17
+        case 0.06..<0.18: return 15
+        default: return 13
+        }
     }
 
     private func pullExtraDict() async {
@@ -247,13 +364,13 @@ private struct SyncDiffSheet: View {
                                             Text("本地").font(.caption2).foregroundStyle(.secondary)
                                             Text(pair.local.word).fontWeight(.medium)
                                             Text(pair.local.code).foregroundStyle(.secondary)
-                                            Text("w\(pair.local.priority)").font(.caption2).foregroundStyle(.tertiary)
+                                            Text(weightLabel(pair.local.priority)).font(.caption2).foregroundStyle(.tertiary)
                                         }
                                         HStack(alignment: .firstTextBaseline) {
                                             Text("云端").font(.caption2).foregroundStyle(.secondary)
                                             Text(pair.remote.word).fontWeight(.medium)
                                             Text(pair.remote.code).foregroundStyle(.secondary)
-                                            Text("w\(pair.remote.priority)").font(.caption2).foregroundStyle(.tertiary)
+                                            Text(weightLabel(pair.remote.priority)).font(.caption2).foregroundStyle(.tertiary)
                                         }
                                     }
                                     .padding(.vertical, 2)
@@ -308,6 +425,11 @@ private struct SyncDiffSheet: View {
         .frame(maxWidth: .infinity)
     }
 
+    // 空权重显示成破折号，和写成 0 的行区分开。
+    private func weightLabel(_ priority: String) -> String {
+        priority.isEmpty ? "—" : "w\(priority)"
+    }
+
     private func wordRow(_ item: DictSyncDiff.WordItem) -> some View {
         HStack {
             Text(item.word).fontWeight(.medium)
@@ -321,7 +443,7 @@ private struct SyncDiffSheet: View {
                     .clipShape(Capsule())
             }
             Spacer()
-            Text("w\(item.priority)")
+            Text(weightLabel(item.priority))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
         }
@@ -381,6 +503,72 @@ private struct SyncDiffSheet: View {
         if result.isIdentical { return "无需同步" }
         if !result.hasRemote { return "可点「本地 → 云」上传" }
         return "切换其它分类查看"
+    }
+}
+
+// 分类标签按可用宽度自动换行。
+private struct ExtraCategoryFlow: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = resolvedWidth(proposal)
+        let height = rows(width: width, subviews: subviews).last.map { $0.maxY } ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for row in rows(width: bounds.width, subviews: subviews) {
+            for item in row.items {
+                subviews[item.index].place(
+                    at: CGPoint(x: bounds.minX + item.x, y: bounds.minY + item.y),
+                    proposal: ProposedViewSize(width: item.size.width, height: item.size.height)
+                )
+            }
+        }
+    }
+
+    private func resolvedWidth(_ proposal: ProposedViewSize) -> CGFloat {
+        if let width = proposal.width, width.isFinite, width > 1 { return width }
+        return 360
+    }
+
+    private struct Item {
+        var index: Int
+        var x: CGFloat
+        var y: CGFloat
+        var size: CGSize
+    }
+
+    private struct Row {
+        var items: [Item]
+        var maxY: CGFloat
+    }
+
+    private func rows(width: CGFloat, subviews: Subviews) -> [Row] {
+        var result: [Row] = []
+        var items: [Item] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        let limit = width.isFinite && width > 1 ? width : 360
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            if x > 0, x + size.width > limit {
+                result.append(Row(items: items, maxY: y + rowHeight))
+                items = []
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            items.append(Item(index: index, x: x, y: y, size: size))
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        if !items.isEmpty {
+            result.append(Row(items: items, maxY: y + rowHeight))
+        }
+        return result
     }
 }
 

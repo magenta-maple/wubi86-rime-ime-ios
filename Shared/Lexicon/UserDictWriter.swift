@@ -51,7 +51,7 @@ enum UserDictWriter {
             let body = groups.map { group -> String in
                 var block = "## \(group.name)\n"
                 for entry in group.entries {
-                    block += "\(entry.text)\t\(entry.code)\t\(entry.weight)\n"
+                    block += entryLine(entry) + "\n"
                 }
                 if block.hasSuffix("\n") { block.removeLast() }
                 return block
@@ -75,7 +75,7 @@ enum UserDictWriter {
 
             """
             for entry in document.allEntries {
-                yaml += "\(entry.text)\t\(entry.code)\t\(entry.weight)\n"
+                yaml += entryLine(entry) + "\n"
             }
             try yaml.write(to: url, atomically: true, encoding: .utf8)
         }
@@ -184,13 +184,13 @@ enum UserDictWriter {
         guard parts.count >= 2 else { return nil }
         var text = parts[0]
         var code = parts[1].replacingOccurrences(of: "\r", with: "")
-        // 线上码表常省略权重列；缺省或无法解析时按 0，不要补成 1000
-        let weight: Int
+        // 缺列或空列是空权重；只有写成数字才有权重。空和 0 分开，同步时才能比对。
+        let weight: Int?
         if parts.count >= 3 {
             let raw = parts[2].trimmingCharacters(in: .whitespacesAndNewlines)
-            weight = Int(raw) ?? 0
+            weight = raw.isEmpty ? nil : Int(raw)
         } else {
-            weight = 0
+            weight = nil
         }
         let firstLooksLikeCode = text.unicodeScalars.allSatisfy {
             CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
@@ -200,6 +200,14 @@ enum UserDictWriter {
             swap(&text, &code)
         }
         return UserDictEntry(code: code.lowercased(), text: text, weight: weight)
+    }
+
+    // 权重为空时只写词和编码，不补 0。
+    private static func entryLine(_ entry: UserDictEntry) -> String {
+        if let weight = entry.weight {
+            return "\(entry.text)\t\(entry.code)\t\(weight)"
+        }
+        return "\(entry.text)\t\(entry.code)"
     }
 
     static func markNeedsDeploy() {
