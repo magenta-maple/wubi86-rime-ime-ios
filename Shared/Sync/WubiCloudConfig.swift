@@ -58,6 +58,11 @@ enum WubiCloudConfig {
     static let extraDictFileName = "wubi86_jidian_extra.dict.yaml"
     static let syncMaxContentLength = 40_000
 
+    /// portal-go App 免邀请注册 client 标识（安卓用 wubi86-android）
+    static let registerClient = "wubi86-ios"
+    /// 与服务端 APP_REGISTER_SECRET 一致；轮换时需同步发版
+    static let registerSecret = "01af9db4f0a8ab85ea8392509e111ff332b01710c469bd4d7001906c16594ec3"
+
     private static let baseURLKey = "wubi.cloud.baseURL"
     private static let userInfoKey = "wubi.cloud.userInfo"
     private static let lastSyncAtKey = "wubi.cloud.lastSyncAt"

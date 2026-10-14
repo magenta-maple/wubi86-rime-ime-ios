@@ -188,9 +188,10 @@ final class KeyCapView: UIControl {
 
     func apply(spec: KeySpec) {
         self.spec = spec
-        let isWideSpecial = spec.widthFactor >= 1.4
-        let size = isWideSpecial ? widePointSize : letterPointSize
-        let weight: UIFont.Weight = isWideSpecial ? .medium : spec.titleWeight
+        // 特殊键（123 / 换行 / 中英 等）统一用较小字号，不按键宽判断
+        let useSpecialTitleSize = spec.isSpecial
+        let size = useSpecialTitleSize ? widePointSize : letterPointSize
+        let weight: UIFont.Weight = useSpecialTitleSize ? .medium : spec.titleWeight
         titleLabel.font = .systemFont(ofSize: size, weight: weight)
         // 次要字符随键面缩放
         let flickSize = max(9, (letterPointSize * 0.48).rounded())

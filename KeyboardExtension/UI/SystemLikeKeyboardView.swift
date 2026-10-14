@@ -472,7 +472,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         isShifted = false
         isCapsLocked = false
         lastShiftTapAt = 0
-        // 英文直出时候选工具栏会收起，一并关掉展开/排序面板
+        // 英文直出时右侧工具栏收起，一并关掉展开/排序面板
         if isEnglishMode {
             hideExpandPanel()
             hideRankPanel()

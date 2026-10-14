@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// 云端词库 API（对齐码表助手 portal-go JWT：Bearer + X-Access-Token 续签）
@@ -34,31 +35,65 @@ enum WubiCloudAPI {
 
     private struct EmptyData: Decodable {}
 
-    // MARK: - Login
+    // MARK: - Register
 
-    struct LoginData: Decodable {
-        let uid: Int
-        let email: String?
-        let nickname: String?
-        /// portal-go 返回 JWT
-        let token: String
-        let avatar: String?
+    struct RegisterData {
+        let uid: Int?
+        let email_verified: Bool?
 
-        enum CodingKeys: String, CodingKey {
-            case uid, email, nickname, token, avatar
-        }
-
-        init(from decoder: Decoder) throws {
-            let c = try decoder.container(keyedBy: CodingKeys.self)
-            uid = try c.decode(Int.self, forKey: .uid)
-            email = try c.decodeIfPresent(String.self, forKey: .email)
-            nickname = try c.decodeIfPresent(String.self, forKey: .nickname)
-            token = try c.decode(String.self, forKey: .token)
-            avatar = try c.decodeIfPresent(String.self, forKey: .avatar)
+        init(uid: Int? = nil, email_verified: Bool? = nil) {
+            self.uid = uid
+            self.email_verified = email_verified
         }
     }
 
+    /// POST user/register；App HMAC 免邀请码。成功后仍需邮箱验证再登录。
+    @discardableResult
+    static func register(
+        email: String,
+        password: String,
+        nickname: String,
+        baseURL: String = WubiCloudConfig.baseURL
+    ) async throws -> RegisterData {
+        let mail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !mail.isEmpty, !password.isEmpty else {
+            throw APIError.serverMessage("请填写邮箱和密码")
+        }
+        let ts = Int64(Date().timeIntervalSince1970)
+        let client = WubiCloudConfig.registerClient
+        let sign = appRegisterSign(client: client, email: mail, ts: ts)
+
+        let url = try makeURL(base: baseURL, path: "user/register")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "email": mail,
+            "password": password,
+            "nickname": nick,
+            "client": client,
+            "ts": ts,
+            "sign": sign
+        ])
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validateHTTP(response)
+        // portal 失败时常把 data 设成 ""，不能按强类型 RegisterData 解码
+        let root = try decodePortalRoot(data)
+        guard root.success else {
+            throw APIError.serverMessage(root.message ?? "注册失败")
+        }
+        let payload = root.dataObject
+        let uid = portalInt(payload?["uid"])
+        let verified = payload?["email_verified"] as? Bool
+        return RegisterData(uid: uid, email_verified: verified)
+    }
+
+    // MARK: - Login
+
     /// POST user/login；成功后写入 WubiCloudConfig.userInfo（含 data.token）
+    /// portal 失败时 data 常为 ""，未验证邮箱时为 {code,email}，不能按强类型 LoginData 解码。
     static func login(email: String, password: String, baseURL: String = WubiCloudConfig.baseURL) async throws -> WubiCloudUserInfo {
         let url = try makeURL(base: baseURL, path: "user/login")
         var request = URLRequest(url: url)
@@ -72,16 +107,30 @@ enum WubiCloudAPI {
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
-        let envelope = try JSONDecoder().decode(Envelope<LoginData>.self, from: data)
-        guard envelope.success, let login = envelope.data, !login.token.isEmpty else {
-            throw APIError.serverMessage(envelope.message ?? "登录失败")
+        let root = try decodePortalRoot(data)
+        guard root.success else {
+            // 未验证邮箱：data.code == email_not_verified
+            let code = root.dataObject?["code"] as? String
+            if code == "email_not_verified" {
+                throw APIError.serverMessage(root.message ?? "邮箱尚未验证，请查收验证邮件后再登录")
+            }
+            throw APIError.serverMessage(root.message ?? "登录失败")
         }
+        guard let payload = root.dataObject else {
+            throw APIError.serverMessage(root.message ?? "登录失败")
+        }
+        let token = portalString(payload["token"])
+        guard !token.isEmpty else {
+            throw APIError.serverMessage(root.message ?? "登录失败：未返回 token")
+        }
+        let uid = portalInt(payload["uid"]) ?? 0
+        let mail = portalString(payload["email"])
         let info = WubiCloudUserInfo(
-            uid: login.uid,
-            email: login.email ?? email,
-            nickname: login.nickname ?? "",
-            token: login.token,
-            avatar: login.avatar ?? ""
+            uid: uid,
+            email: mail.isEmpty ? email : mail,
+            nickname: portalString(payload["nickname"]),
+            token: token,
+            avatar: portalString(payload["avatar"])
         )
         WubiCloudConfig.baseURL = baseURL
         WubiCloudConfig.userInfo = info
@@ -90,11 +139,7 @@ enum WubiCloudAPI {
 
     // MARK: - Avatar
 
-    private struct AvatarData: Decodable {
-        let avatar: String?
-    }
-
-    // GET user/avatar?email= 公开接口，返回头像地址。
+    // GET user/avatar?email= 公开接口，返回头像地址。失败时 data 也可能是 ""。
     static func fetchAvatar(email: String, baseURL: String = WubiCloudConfig.baseURL) async throws -> String {
         let trimmed = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
@@ -105,11 +150,11 @@ enum WubiCloudAPI {
         request.httpMethod = "GET"
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateHTTP(response)
-        let envelope = try JSONDecoder().decode(Envelope<AvatarData>.self, from: data)
-        guard envelope.success else {
-            throw APIError.serverMessage(envelope.message ?? "读取头像失败")
+        let root = try decodePortalRoot(data)
+        guard root.success else {
+            throw APIError.serverMessage(root.message ?? "读取头像失败")
         }
-        return envelope.data?.avatar ?? ""
+        return portalString(root.dataObject?["avatar"])
     }
 
     // 已登录时刷新本地头像地址，失败则保留原来的。请求返回前若已退出，不再把旧 token 写回去。
@@ -310,6 +355,50 @@ enum WubiCloudAPI {
     }
 
     // MARK: - Helpers
+
+    // portal 的 data 可能是对象、""、数字等；先宽松读 success/message。
+    private struct PortalRoot {
+        let success: Bool
+        let message: String?
+        let dataObject: [String: Any]?
+    }
+
+    private static func decodePortalRoot(_ data: Data) throws -> PortalRoot {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw APIError.decodeFailed
+        }
+        let success = root["success"] as? Bool ?? false
+        let message = root["message"] as? String
+        let dataObject = root["data"] as? [String: Any]
+        return PortalRoot(success: success, message: message, dataObject: dataObject)
+    }
+
+    // QueryMap 数字常是 NSNumber；个别字段也可能是字符串。
+    private static func portalInt(_ value: Any?) -> Int? {
+        switch value {
+        case let n as NSNumber: return n.intValue
+        case let i as Int: return i
+        case let s as String: return Int(s.trimmingCharacters(in: .whitespaces))
+        default: return nil
+        }
+    }
+
+    private static func portalString(_ value: Any?) -> String {
+        switch value {
+        case let s as String: return s
+        case let n as NSNumber: return n.stringValue
+        case .none, is NSNull: return ""
+        default: return String(describing: value!)
+        }
+    }
+
+    // portal-go：HMAC-SHA256(secret, client + "\n" + email + "\n" + ts) 十六进制小写
+    private static func appRegisterSign(client: String, email: String, ts: Int64) -> String {
+        let payload = "\(client)\n\(email)\n\(ts)"
+        let key = SymmetricKey(data: Data(WubiCloudConfig.registerSecret.utf8))
+        let mac = HMAC<SHA256>.authenticationCode(for: Data(payload.utf8), using: key)
+        return mac.map { String(format: "%02x", $0) }.joined()
+    }
 
     private static func makeURL(base: String, path: String) throws -> URL {
         let root = WubiCloudConfig.resolveBaseURL(base)

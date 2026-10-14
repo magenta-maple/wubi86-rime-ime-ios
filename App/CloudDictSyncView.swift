@@ -10,10 +10,11 @@ struct CloudDictSyncView: View {
     @State private var autoSyncOn = false
     @State private var autoSyncText: String?
     @State private var extraDocument = UserDictDocument.empty
+    @State private var userDocument = UserDictDocument.empty
     @State private var avatarURL = ""
 
-    // 相邻分类轮换颜色，名称用字色区分。
-    private static let extraCategoryColors: [Color] = [
+    // 相邻分组/分类轮换颜色，名称用字色区分。
+    private static let categoryColors: [Color] = [
         .blue, .teal, .indigo, .purple, .pink, .orange, .mint, .cyan, .green, .brown
     ]
 
@@ -78,7 +79,9 @@ struct CloudDictSyncView: View {
             }
             .id("extra-\(refreshTick)")
 
+            // 用户词库：彩色词条/分组概览 + 双向同步操作
             Section {
+                userDictOverview
                 Toggle("自动同步", isOn: $autoSyncOn)
                     .onChange(of: autoSyncOn) { value in
                         guard UserDictAutoSync.isEnabled != value else { return }
@@ -90,12 +93,6 @@ struct CloudDictSyncView: View {
                     Text(autoSyncText)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                }
-                if let last = WubiCloudConfig.lastSyncAt {
-                    LabeledContent("上次同步") {
-                        Text(last, style: .relative)
-                            .foregroundStyle(.secondary)
-                    }
                 }
                 Button {
                     Task { await controller.compareWithRemote() }
@@ -131,27 +128,21 @@ struct CloudDictSyncView: View {
                     Label("本地 ← 云：覆盖本地", systemImage: "icloud.and.arrow.down")
                 }
                 .disabled(!loggedIn || controller.isApplying)
-            } header: {
-                Text("用户词库同步")
-            } footer: {
-                Text("自动同步与 Mac 相同：打开键盘或本 App 后约 2 秒、改词约 3 秒、前台每 10 分钟。键盘收起后系统不能保证仍每 10 分钟跑，下次打开键盘会补上。需登录并允许键盘完全访问。对象：\(WubiCloudConfig.syncDictFileName)。")
-            }
 
-            if let msg = controller.statusMessage {
-                Section {
+                if let msg = controller.statusMessage {
                     Text(msg)
+                        .font(.footnote)
                         .foregroundStyle(controller.statusIsError ? .red : .secondary)
                 }
-            }
-
-            Section {
-                let local = UserDictWriter.loadActiveDocument()
-                LabeledContent("本地词条", value: "\(local.entryCount)")
-                LabeledContent("分组", value: "\(local.groups.count)")
             } header: {
-                Text("用户词库概览")
+                Text("用户词库")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.teal)
+                    .textCase(nil)
+            } footer: {
+                Text("自动同步与 Mac 相同：打开键盘或本 App 后约 2 秒、改词约 3 秒、前台每 10 分钟。键盘收起后系统不能保证仍每 10 分钟跑，下次打开键盘会补上。需登录并允许键盘完全访问。对象：\(WubiCloudConfig.syncDictFileName)。分组名称颜色不同，字号随词条多少变化。")
             }
-            .id(refreshTick)
+            .id("user-\(refreshTick)")
         }
         .navigationTitle("云端词库")
         .navigationBarTitleDisplayMode(.inline)
@@ -175,6 +166,7 @@ struct CloudDictSyncView: View {
             refreshTick += 1
             reloadAutoSyncStatus()
             reloadExtraOverview()
+            reloadUserOverview()
             reloadAccountAvatar()
             Task { await refreshAccountAvatar() }
         }
@@ -184,9 +176,11 @@ struct CloudDictSyncView: View {
         }
         .onChange(of: refreshTick) { _ in
             reloadExtraOverview()
+            reloadUserOverview()
         }
         .onReceive(NotificationCenter.default.publisher(for: .meifengAutoSyncDidFinish)) { _ in
             reloadAutoSyncStatus()
+            reloadUserOverview()
         }
     }
 
@@ -214,36 +208,80 @@ struct CloudDictSyncView: View {
         extraDocument = ExtraDictUpdater.loadLocalDocument()
     }
 
+    // 重新读本地用户词库，刷新分组展示。
+    private func reloadUserOverview() {
+        userDocument = UserDictWriter.loadActiveDocument()
+    }
+
     private var extraGroups: [UserDictGroup] {
         extraDocument.groups.filter { !$0.entries.isEmpty }
     }
 
+    private var userGroups: [UserDictGroup] {
+        userDocument.groups.filter { !$0.entries.isEmpty }
+    }
+
     // 词条总数用大号字，分类数略小，和下面的分类标签拉开层次。
     private var extraDictOverview: some View {
-        let groups = extraGroups
+        dictOverview(
+            entryCount: extraDocument.entryCount,
+            groups: extraGroups,
+            groupUnit: "个分类",
+            accent: .blue,
+            secondaryAccent: .teal,
+            emptyText: "本地还没有扩展词库，登录后可从线上拉取。",
+            lastAt: WubiCloudConfig.lastExtraPullAt,
+            lastLabel: "上次更新"
+        )
+    }
+
+    // 用户词库同样用彩色数字区展示词条与分组。
+    private var userDictOverview: some View {
+        dictOverview(
+            entryCount: userDocument.entryCount,
+            groups: userGroups,
+            groupUnit: "个分组",
+            accent: .teal,
+            secondaryAccent: .blue,
+            emptyText: "本地还没有用户词，可在词库页添加或从云端拉取。",
+            lastAt: WubiCloudConfig.lastSyncAt,
+            lastLabel: "上次同步"
+        )
+    }
+
+    private func dictOverview(
+        entryCount: Int,
+        groups: [UserDictGroup],
+        groupUnit: String,
+        accent: Color,
+        secondaryAccent: Color,
+        emptyText: String,
+        lastAt: Date?,
+        lastLabel: String
+    ) -> some View {
         let maxCount = groups.map(\.entries.count).max() ?? 0
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 18) {
-                extraStat(value: extraDocument.entryCount, unit: "条", color: .blue, size: 32)
-                extraStat(value: groups.count, unit: "个分类", color: .teal, size: 22)
+                coloredStat(value: entryCount, unit: "条", color: accent, size: 32)
+                coloredStat(value: groups.count, unit: groupUnit, color: secondaryAccent, size: 22)
                 Spacer(minLength: 0)
             }
-            if let last = WubiCloudConfig.lastExtraPullAt {
+            if let lastAt {
                 HStack(spacing: 4) {
-                    Text("上次更新")
-                    Text(last, style: .relative)
+                    Text(lastLabel)
+                    Text(lastAt, style: .relative)
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
             }
             if groups.isEmpty {
-                Text("本地还没有扩展词库，登录后可从线上拉取。")
+                Text(emptyText)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ExtraCategoryFlow(spacing: 8, lineSpacing: 8) {
                     ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                        extraCategoryChip(group, index: index, maxCount: maxCount)
+                        categoryChip(group, index: index, maxCount: maxCount)
                     }
                 }
             }
@@ -251,7 +289,7 @@ struct CloudDictSyncView: View {
         .padding(.vertical, 4)
     }
 
-    private func extraStat(value: Int, unit: String, color: Color, size: CGFloat) -> some View {
+    private func coloredStat(value: Int, unit: String, color: Color, size: CGFloat) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 2) {
             Text("\(value)")
                 .font(.system(size: size, weight: .bold, design: .rounded))
@@ -263,10 +301,10 @@ struct CloudDictSyncView: View {
         }
     }
 
-    // 分类名用色，词条越多字号越大。
-    private func extraCategoryChip(_ group: UserDictGroup, index: Int, maxCount: Int) -> some View {
-        let color = Self.extraCategoryColors[index % Self.extraCategoryColors.count]
-        let nameSize = extraCategoryFontSize(count: group.entries.count, maxCount: maxCount)
+    // 分组/分类名用色，词条越多字号越大。
+    private func categoryChip(_ group: UserDictGroup, index: Int, maxCount: Int) -> some View {
+        let color = Self.categoryColors[index % Self.categoryColors.count]
+        let nameSize = categoryFontSize(count: group.entries.count, maxCount: maxCount)
         return HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(group.displayName)
                 .font(.system(size: nameSize, weight: nameSize >= 17 ? .semibold : .medium))
@@ -283,7 +321,7 @@ struct CloudDictSyncView: View {
     }
 
     // 按相对词条数分四档字号，大类更醒目。
-    private func extraCategoryFontSize(count: Int, maxCount: Int) -> CGFloat {
+    private func categoryFontSize(count: Int, maxCount: Int) -> CGFloat {
         guard maxCount > 0, count > 0 else { return 13 }
         let ratio = Double(count) / Double(maxCount)
         switch ratio {

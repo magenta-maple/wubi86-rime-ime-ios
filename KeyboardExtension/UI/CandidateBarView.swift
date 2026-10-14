@@ -708,8 +708,11 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     // 英文直出时收起展开/造词/排序；造词或滑选中仍保留操作按钮
     private func refreshToolCapsuleVisibility() {
         let hideTools = isEnglishMode && !isAddWordMode && !isPickingRecentHanzi
-        guard toolCapsule.isHidden != hideTools || containerTrailingFull.isActive != hideTools else { return }
         toolCapsule.isHidden = hideTools
+        toolCapsule.alpha = hideTools ? 0 : 1
+        toolCapsule.isUserInteractionEnabled = !hideTools
+        // 藏掉后宽度归零，避免仍占右侧空白
+        toolCapsuleWidth.constant = hideTools ? 0 : measuredToolCapsuleWidth()
         containerTrailingToTools.isActive = !hideTools
         containerTrailingFull.isActive = hideTools
         setNeedsLayout()
@@ -844,9 +847,11 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         dividerCancelSave.isHidden = mode != .addWord
         saveAddButton.isHidden = mode != .addWord
         finishPickButton.isHidden = mode != .pickHanzi
-        // 按当前可见按钮锁住胶囊宽度，候选字再长也不能把它挤没
-        toolCapsuleWidth.constant = measuredToolCapsuleWidth()
-        toolCapsule.invalidateIntrinsicContentSize()
+        // 英文直出时宽度由 refreshToolCapsuleVisibility 归零，这里别又撑开
+        if !(isEnglishMode && !isAddWordMode && !isPickingRecentHanzi) {
+            toolCapsuleWidth.constant = measuredToolCapsuleWidth()
+            toolCapsule.invalidateIntrinsicContentSize()
+        }
     }
 
     // 可见按钮标题宽度 + 内边距；隐藏按钮不计入
@@ -1003,6 +1008,11 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         guard rankAvailable != available else { return }
         rankAvailable = available
         guard !isAddWordMode, !isPickingRecentHanzi else { return }
+        // 英文直出不显示右侧工具栏
+        if isEnglishMode {
+            refreshToolCapsuleVisibility()
+            return
+        }
         rankButton.isHidden = !available
         dividerRankAdd.isHidden = !available
         toolCapsuleWidth.constant = measuredToolCapsuleWidth()

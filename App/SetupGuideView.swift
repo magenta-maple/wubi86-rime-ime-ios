@@ -146,6 +146,15 @@ struct SetupGuideView: View {
                         Label("方案", systemImage: "arrow.counterclockwise")
                     }
                 }
+
+                // 版本号跟列表一起滚，放在最底部
+                Section {
+                    Text(appVersion)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
             }
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -164,17 +173,6 @@ struct SetupGuideView: View {
             }
             .onAppear {
                 _ = RimeResourceDeployer.syncBundledResourcesIfNeeded()
-            }
-            // 版本号贴在首页底部正中，输入时让开键盘
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                if !isTestFieldFocused {
-                    Text(appVersion)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 4)
-                        .padding(.bottom, 8)
-                }
             }
         }
     }
