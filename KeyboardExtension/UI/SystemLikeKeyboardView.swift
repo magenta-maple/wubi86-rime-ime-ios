@@ -73,14 +73,14 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         return keyboardWidth >= shortSide * padExpandedWidthRatio
     }
 
-    // 真实键盘错位：首行 10 方键均分两侧；第三行左特殊键 = 首行左侧 + 1 格，且键面 ≤ 2.5×
+    // 中间主按键区沿用标准键盘方键尺寸：第三行左特殊键顶到 2.5× 时反推 u
     // (W−10u)/2 + u = 2.5×(u−gap)+gap  ⇒  u = (W + 3×gap) / 13
+    // 实际排布以 Q 为基准左移（Tab=1u），左侧特殊键吃掉左移余量，不改中间方键大小/错位
     static func padLayoutMetrics(keyboardWidth: CGFloat) -> PadLayoutMetrics {
         let gap = max(6, min(10, (keyboardWidth / 140).rounded()))
         // 左右各留 gap/2，加上键面 inset gap/2，边缘到键面视觉间距 = gap
         let horizontalPadding = gap / 2
         let verticalPadding = gap / 2
-        // 10 方键行 + 错位 1 格后左键顶到 2.5 倍
         let slots: CGFloat = 13
         let contentWidth = max(keyboardWidth - horizontalPadding * 2, slots * (gap + 1))
         let unit = (contentWidth + 3 * gap) / slots
@@ -101,6 +101,10 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         default: return 0
         }
     }
+
+    // Magic Keyboard：空格对齐 Z 行 C…M（相对字母起点偏 2 格，共 5 格）
+    private static let padSpaceLetterOffset: CGFloat = 2
+    private static let padSpaceLetterCount: CGFloat = 5
 
     // iPad 展开：行高 = 正方形单元边长；窄键盘退回手机高度
     static func preferredHeight(keyboardWidth: CGFloat) -> CGFloat {
@@ -790,37 +794,29 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         let maxSpecial = metrics.maxSpecialWidthRatio
         let squareIndices = specs.indices.filter { isPadSquareKey(specs[$0]) }
 
-        // 底栏无方键：按 weight 比例
+        // 底栏无方键：有空格则按 Magic Keyboard 对齐 C…M；否则按 weight 比例
         guard let firstSquare = squareIndices.first, let lastSquare = squareIndices.last else {
+            if specs.contains(where: { isPadSpaceKey($0) }) {
+                return padBottomRowWidthRatios(specs: specs)
+            }
             let total = max(specs.reduce(CGFloat(0)) { $0 + max($1.widthFactor, 0.01) }, 0.01)
             let ratios = specs.map { max($0.widthFactor, 0.01) / total }
             return applyPadSpecialWidthCap(ratios: ratios, specs: specs, maxSpecial: maxSpecial)
         }
 
         let squareCount = squareIndices.count
-        // 首行（10 方键）两侧均分，作为错位基准
-        let topSquareCount: CGFloat = 10
-        var baseLeft = max(0, (1 - topSquareCount * u) / 2)
-        baseLeft = min(baseLeft, maxSpecial)
+        // 以首行 Q 为基准左移：Tab=1u 正方形；中间方键尺寸/错位不变；左侧特殊键宽度随错位适配
+        let baseLeft = min(u, maxSpecial)
 
-        // 字母块起点 = 基准左侧 + 错位；并限制在特殊键上限内
         let stagger = Self.padStaggerUnits(rowIndex: rowIndex)
         var letterStart = min(baseLeft + stagger * u, maxSpecial)
-        // 右侧至少能放下对称/剩余特殊键
         let lettersWidth = CGFloat(squareCount) * u
+        // 极窄时才回退，避免挤出右键
         if letterStart + lettersWidth > 1 {
             letterStart = max(0, 1 - lettersWidth - maxSpecial)
         }
-        var letterEnd = letterStart + lettersWidth
-        var rightWidth = max(0, 1 - letterEnd)
-        if rightWidth > maxSpecial {
-            // 右侧封顶后把多出的空间留给左侧（仍不超过上限）
-            let overflow = rightWidth - maxSpecial
-            rightWidth = maxSpecial
-            letterStart = min(letterStart + overflow, maxSpecial)
-            letterEnd = letterStart + lettersWidth
-            rightWidth = max(0, 1 - letterEnd)
-        }
+        let letterEnd = letterStart + lettersWidth
+        let rightWidth = max(0, 1 - letterEnd)
         let leftWidth = letterStart
 
         var ratios = [CGFloat](repeating: 0, count: specs.count)
@@ -846,6 +842,33 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         for i in indices {
             ratios[i] = width * (max(specs[i].widthFactor, 0.01) / total)
         }
+    }
+
+    // 底栏：空格固定占 C…M，左右剩余按 weight 分给功能键（含右侧预留空键）
+    private func padBottomRowWidthRatios(specs: [KeySpec]) -> [CGFloat] {
+        let metrics = Self.padLayoutMetrics(
+            keyboardWidth: bounds.width > 1 ? bounds.width : UIScreen.main.bounds.width
+        )
+        let u = metrics.squareWidthRatio
+        let maxSpecial = metrics.maxSpecialWidthRatio
+        // 与第三行同一基准：字母起点 2u，C 再 +2u → 空格从 4u 起、宽 5u
+        let row3LetterStart = min(u + Self.padStaggerUnits(rowIndex: 2) * u, maxSpecial)
+        let spaceStart = row3LetterStart + Self.padSpaceLetterOffset * u
+        let spaceWidth = Self.padSpaceLetterCount * u
+
+        guard let spaceIdx = specs.firstIndex(where: { isPadSpaceKey($0) }) else {
+            let total = max(specs.reduce(CGFloat(0)) { $0 + max($1.widthFactor, 0.01) }, 0.01)
+            return specs.map { max($0.widthFactor, 0.01) / total }
+        }
+
+        var ratios = [CGFloat](repeating: 0, count: specs.count)
+        ratios[spaceIdx] = spaceWidth
+        let leftIndices = Array(specs.indices.prefix(spaceIdx))
+        let rightIndices = Array(specs.indices.suffix(from: spaceIdx + 1))
+        distributePadFlexWidth(spaceStart, to: leftIndices, specs: specs, ratios: &ratios)
+        distributePadFlexWidth(max(0, 1 - spaceStart - spaceWidth), to: rightIndices, specs: specs, ratios: &ratios)
+        // 不跑 2.5× 封顶，避免空格被撑偏、偏离 C–M
+        return ratios
     }
 
     // 把超过 2.5 倍的特殊键砍掉，溢出优先补给空格
@@ -1603,12 +1626,22 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         )
     }
 
-    // 底栏：地球 · .?123/五笔/ABC · 空格 · 对称切换 · 收起（无话筒）
+    // 底栏：地球 · .?123 · 空格(C…M) · 预留空键 · 对称切换 · 收起
     private func padBottomRow(leadingSwitch: KeySpec, trailingSwitch: KeySpec) -> [KeySpec] {
         let spaceBadge = isEnglishMode ? nil : "五"
-        // 无正方形键时整行按 weight 比例；两侧特殊键加宽吃掉缩小余量
-        return [
-            nextInputModeKey(widthFactor: 1.4),
+        // 功能未定，先占 Magic Keyboard 话筒位
+        let reservedKey = KeySpec(
+            title: "",
+            action: .noop,
+            widthFactor: 1.4,
+            isSpecial: true,
+            showsPopup: false
+        )
+        var keys: [KeySpec] = []
+        if needsInputModeSwitchKey {
+            keys.append(nextInputModeKey(widthFactor: 1.4))
+        }
+        keys.append(contentsOf: [
             KeySpec(
                 title: leadingSwitch.title,
                 action: leadingSwitch.action,
@@ -1620,11 +1653,12 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             KeySpec(
                 title: "",
                 action: .space,
-                widthFactor: 5.4,
+                widthFactor: 5,
                 isSpecial: false,
                 showsPopup: false,
                 badgeTitle: spaceBadge
             ),
+            reservedKey,
             KeySpec(
                 title: trailingSwitch.title,
                 action: trailingSwitch.action,
@@ -1634,7 +1668,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 titleAnchor: trailingSwitch.titleAnchor
             ),
             padDismissKey()
-        ]
+        ])
+        return keys
     }
 }
 

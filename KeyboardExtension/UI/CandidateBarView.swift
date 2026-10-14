@@ -667,6 +667,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             layout.invalidateLayout()
         }
         refreshFittingCount()
+        updateCandidatesCentering()
         updatePickItemWidth()
         scrollPickToNewestIfNeeded()
         if lastCandidates.isEmpty, !lastPreedit.isEmpty, !loneCodeLabel.isHidden {
@@ -1144,6 +1145,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             collectionView.setContentOffset(.zero, animated: false)
         }
         refreshFittingCount()
+        updateCandidatesCentering()
         collectionView.collectionViewLayout.invalidateLayout()
     }
 
@@ -1161,6 +1163,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             collectionView.isScrollEnabled = false
             collectionView.alwaysBounceHorizontal = false
             updateExpandAvailability(overflow: false)
+            applyCandidateContentInset(0)
             return
         }
         let fittingCount = Self.fittingCandidates(lastCandidates, inWidth: available).count
@@ -1175,6 +1178,42 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         updateExpandAvailability(overflow: fittingCount < lastCandidates.count)
         if needsReload {
             collectionView.reloadData()
+        }
+    }
+
+    // 候选铺不满栏宽时居中，方便点选；可横滑或滑选时仍左对齐
+    private func updateCandidatesCentering() {
+        guard !isPickingRecentHanzi, !lastCandidates.isEmpty else {
+            applyCandidateContentInset(0)
+            return
+        }
+        let available = candidatesContainer.bounds.width
+        guard available > 1 else { return }
+
+        let displayed = barDisplayedCandidates
+        let spacing: CGFloat = 4
+        var total: CGFloat = 0
+        for (index, text) in displayed.enumerated() {
+            let chip = CandidateBarCell.preferredWidth(for: text)
+            total += index == 0 ? chip : spacing + chip
+        }
+
+        let inset = (!collectionView.isScrollEnabled && total < available - 0.5)
+            ? max(0, (available - total) / 2)
+            : 0
+        applyCandidateContentInset(inset)
+    }
+
+    private func applyCandidateContentInset(_ leading: CGFloat) {
+        let inset = UIEdgeInsets(top: 0, left: leading, bottom: 0, right: leading)
+        guard collectionView.contentInset != inset else { return }
+        collectionView.contentInset = inset
+        if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
+            layout.sectionInset = .zero
+        }
+        // 居中后把偏移归零，避免仍停在旧左对齐位置
+        if collectionView.contentOffset.x != 0, !collectionView.isDragging, !collectionView.isDecelerating {
+            collectionView.setContentOffset(.zero, animated: false)
         }
     }
 
