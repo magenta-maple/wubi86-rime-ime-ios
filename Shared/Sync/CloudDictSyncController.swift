@@ -11,6 +11,13 @@ final class CloudDictSyncController: ObservableObject {
         var id: String { rawValue }
     }
 
+    /// 同步方向（差异过大时由用户在面板里点选）
+    enum SyncAction: String, Equatable {
+        case upload
+        case download
+        case merge
+    }
+
     static let previewLimit = 80
 
     @Published var isComparing = false
@@ -21,6 +28,8 @@ final class CloudDictSyncController: ObservableObject {
     @Published var remoteDocument: UserDictDocument?
     @Published var selectedTab: DiffTab = .onlyLocal
     @Published var showDiffSheet = false
+    /// 差异巨大时为 true，面板顶部展示风险说明
+    @Published var requiresManualChoice = false
 
     private var remoteYaml: String?
 
@@ -34,11 +43,69 @@ final class CloudDictSyncController: ObservableObject {
         statusIsError = isError
     }
 
-    /// 先拉取云端并展示差异
+    /// 先拉取云端并展示差异（始终打开面板）
     func compareWithRemote() async {
+        guard await refreshDiff(showSheetAlways: true) else { return }
+        if let result = diffResult, result.isIdentical {
+            showTip("本地与云端完全一致")
+        } else if let result = diffResult, !result.hasRemote {
+            showTip("云端尚无该文件备份，可将本地上传")
+        }
+    }
+
+    /// 列表上的快捷同步：差异巨大时先弹面板让用户选方向，否则直接执行
+    func requestSync(_ action: SyncAction) async {
+        guard WubiCloudConfig.isLoggedIn else {
+            showTip("未登录，请先登录", isError: true)
+            return
+        }
+        guard await refreshDiff(showSheetAlways: false) else { return }
+        guard let result = diffResult else { return }
+
+        if result.isIdentical {
+            showTip("本地与云端完全一致，无需同步")
+            return
+        }
+
+        // 差异巨大或该方向会明显清空一侧时，强制进面板
+        if result.isLargeDivergence || isDestructive(action, result: result) {
+            requiresManualChoice = true
+            showDiffSheet = true
+            showTip(result.largeDivergenceHint)
+            return
+        }
+
+        await apply(action)
+    }
+
+    /// 面板内确认后的执行入口（不再二次拦截）
+    func confirmSync(_ action: SyncAction) async {
+        await apply(action)
+    }
+
+    /// 本地 → 云：覆盖云端（兼容旧调用；列表请用 requestSync）
+    func uploadLocalOverwriteRemote() async {
+        await requestSync(.upload)
+    }
+
+    /// 本地 ← 云：覆盖本地并部署
+    func downloadRemoteOverwriteLocal() async {
+        await requestSync(.download)
+    }
+
+    /// 本地 + 云：合并独有词条后再上传
+    func mergeThenUpload() async {
+        await requestSync(.merge)
+    }
+
+    // MARK: - 内部
+
+    /// 拉取并对比；showSheetAlways 为 true 时一定弹出差异面板
+    @discardableResult
+    private func refreshDiff(showSheetAlways: Bool) async -> Bool {
         guard WubiCloudConfig.isLoggedIn else {
             showTip("未登录，请先在同步设置中登录", isError: true)
-            return
+            return false
         }
         isComparing = true
         clearStatus()
@@ -54,9 +121,9 @@ final class CloudDictSyncController: ObservableObject {
                 let result = DictSyncDiff.compare(local: local, remote: remote)
                 diffResult = result
                 pickDefaultTab(result)
-                showDiffSheet = true
-                if result.isIdentical {
-                    showTip("本地与云端完全一致")
+                requiresManualChoice = result.isLargeDivergence
+                if showSheetAlways || result.isLargeDivergence {
+                    showDiffSheet = true
                 }
             } else {
                 remoteYaml = nil
@@ -64,16 +131,43 @@ final class CloudDictSyncController: ObservableObject {
                 let result = DictSyncDiff.compare(local: local, remote: nil)
                 diffResult = result
                 selectedTab = .onlyLocal
-                showDiffSheet = true
-                showTip("云端尚无该文件备份，可将本地上传")
+                requiresManualChoice = result.isLargeDivergence
+                if showSheetAlways || result.isLargeDivergence {
+                    showDiffSheet = true
+                }
             }
+            return true
         } catch {
             showTip(error.localizedDescription, isError: true)
+            return false
         }
     }
 
-    /// 本地 → 云：覆盖云端
-    func uploadLocalOverwriteRemote() async {
+    private func isDestructive(_ action: SyncAction, result: DictSyncDiff.Result) -> Bool {
+        switch action {
+        case .upload:
+            // 本地空却要覆盖云端
+            return result.localCount == 0 && result.remoteCount > 0
+        case .download:
+            // 云端空/无备份却要覆盖本地
+            return !result.hasRemote || (result.remoteCount == 0 && result.localCount > 0)
+        case .merge:
+            return false
+        }
+    }
+
+    private func apply(_ action: SyncAction) async {
+        switch action {
+        case .upload:
+            await performUpload()
+        case .download:
+            await performDownload()
+        case .merge:
+            await performMerge()
+        }
+    }
+
+    private func performUpload() async {
         guard WubiCloudConfig.isLoggedIn else {
             showTip("未登录，请先登录", isError: true)
             return
@@ -86,14 +180,14 @@ final class CloudDictSyncController: ObservableObject {
             let revision = try await WubiCloudAPI.pushDict(yaml: yaml, wordCount: count)
             UserDictAutoSync.noteCloudRevision(revision, snapshot: UserDictWriter.loadActiveDocument())
             showDiffSheet = false
+            requiresManualChoice = false
             showTip("已上传覆盖云端（\(count) 条）")
         } catch {
             showTip(error.localizedDescription, isError: true)
         }
     }
 
-    /// 本地 ← 云：覆盖本地并部署
-    func downloadRemoteOverwriteLocal() async {
+    private func performDownload() async {
         guard WubiCloudConfig.isLoggedIn else {
             showTip("未登录，请先登录", isError: true)
             return
@@ -121,6 +215,7 @@ final class CloudDictSyncController: ObservableObject {
             // 下载后立即部署，键盘可马上用上
             let deploy = RimeConfigDeploy.deployNow()
             showDiffSheet = false
+            requiresManualChoice = false
             switch deploy {
             case .success:
                 showTip("已用云端覆盖本地并部署")
@@ -132,14 +227,13 @@ final class CloudDictSyncController: ObservableObject {
         }
     }
 
-    /// 本地 + 云：合并独有词条后再上传
-    func mergeThenUpload() async {
+    private func performMerge() async {
         guard WubiCloudConfig.isLoggedIn else {
             showTip("未登录，请先登录", isError: true)
             return
         }
         if let result = diffResult, !result.hasRemote {
-            await uploadLocalOverwriteRemote()
+            await performUpload()
             return
         }
         isApplying = true
@@ -153,7 +247,7 @@ final class CloudDictSyncController: ObservableObject {
                 remoteYaml = pulled.yaml
                 remoteDocument = remoteDoc
             } else {
-                await uploadLocalOverwriteRemote()
+                await performUpload()
                 return
             }
             let local = UserDictWriter.loadActiveDocument()
@@ -164,6 +258,7 @@ final class CloudDictSyncController: ObservableObject {
             UserDictAutoSync.noteCloudRevision(revision, snapshot: merged)
             let deploy = RimeConfigDeploy.deployNow()
             showDiffSheet = false
+            requiresManualChoice = false
             var tip = "已合并（本地新增 \(added) 条）并上传"
             if case .failure(let msg) = deploy {
                 tip += "；部署失败：\(msg)"

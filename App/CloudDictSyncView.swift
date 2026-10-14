@@ -109,25 +109,25 @@ struct CloudDictSyncView: View {
                 .disabled(!loggedIn || controller.isComparing || controller.isApplying)
 
                 Button {
-                    Task { await controller.mergeThenUpload() }
+                    Task { await controller.requestSync(.merge) }
                 } label: {
                     Label("本地 + 云：增量合并", systemImage: "plus.circle")
                 }
-                .disabled(!loggedIn || controller.isApplying)
+                .disabled(!loggedIn || controller.isComparing || controller.isApplying)
 
                 Button {
-                    Task { await controller.uploadLocalOverwriteRemote() }
+                    Task { await controller.requestSync(.upload) }
                 } label: {
                     Label("本地 → 云：覆盖云端", systemImage: "icloud.and.arrow.up")
                 }
-                .disabled(!loggedIn || controller.isApplying)
+                .disabled(!loggedIn || controller.isComparing || controller.isApplying)
 
                 Button {
-                    Task { await controller.downloadRemoteOverwriteLocal() }
+                    Task { await controller.requestSync(.download) }
                 } label: {
                     Label("本地 ← 云：覆盖本地", systemImage: "icloud.and.arrow.down")
                 }
-                .disabled(!loggedIn || controller.isApplying)
+                .disabled(!loggedIn || controller.isComparing || controller.isApplying)
 
                 if let msg = controller.statusMessage {
                     Text(msg)
@@ -354,7 +354,7 @@ struct CloudDictSyncView: View {
     }
 }
 
-/// 线上 / 线下差异面板
+/// 线上 / 线下差异面板：展示区别并让用户选手动同步方式
 private struct SyncDiffSheet: View {
     @ObservedObject var controller: CloudDictSyncController
     @Environment(\.dismiss) private var dismiss
@@ -363,7 +363,11 @@ private struct SyncDiffSheet: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if let result = controller.diffResult {
+                    if controller.requiresManualChoice || result.isLargeDivergence {
+                        largeDiffBanner(result)
+                    }
                     summaryBar(result)
+                    divergenceStats(result)
                     Picker("分类", selection: $controller.selectedTab) {
                         ForEach(CloudDictSyncController.DiffTab.allCases) { tab in
                             Text(tabTitle(tab, result: result)).tag(tab)
@@ -439,6 +443,25 @@ private struct SyncDiffSheet: View {
         }
     }
 
+    private func largeDiffBanner(_ result: DictSyncDiff.Result) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("差异较大，请确认同步方式")
+                    .font(.subheadline.weight(.semibold))
+                Text(result.largeDivergenceHint)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12))
+    }
+
     private func summaryBar(_ result: DictSyncDiff.Result) -> some View {
         HStack {
             summaryItem(title: "本地", value: "\(result.localCount) 条")
@@ -453,6 +476,31 @@ private struct SyncDiffSheet: View {
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .background(Color(.secondarySystemBackground))
+    }
+
+    // 把三类差异数量并排标出，方便一眼看清线上线下区别
+    private func divergenceStats(_ result: DictSyncDiff.Result) -> some View {
+        HStack(spacing: 8) {
+            divergenceChip(title: "仅本地", count: result.onlyLocal.count, color: .blue)
+            divergenceChip(title: "仅云端", count: result.onlyRemote.count, color: .teal)
+            divergenceChip(title: "内容不同", count: result.changed.count, color: .orange)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 10)
+    }
+
+    private func divergenceChip(title: String, count: Int, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text("\(count)")
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(color)
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func summaryItem(title: String, value: String) -> some View {
@@ -488,39 +536,90 @@ private struct SyncDiffSheet: View {
     }
 
     private func actionBar(_ result: DictSyncDiff.Result) -> some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             if result.isIdentical {
                 Text("本地与云端完全一致")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
             } else if !result.hasRemote {
                 Text("云端尚无该文件备份，可将本地上传")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            } else if result.isLargeDivergence {
+                Text("请根据上方差异选择一种同步方式")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
             }
-            HStack(spacing: 10) {
-                Button("本地 → 云") {
-                    Task { await controller.uploadLocalOverwriteRemote() }
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(controller.isApplying)
 
-                Button("本地 ← 云") {
-                    Task { await controller.downloadRemoteOverwriteLocal() }
+            // 三种方式竖排，带简短说明，避免误点
+            VStack(spacing: 8) {
+                syncActionButton(
+                    title: "本地 → 云：覆盖云端",
+                    subtitle: "用本地整份替换云端（本地为空会清空云端）",
+                    tint: .blue,
+                    prominent: true,
+                    disabled: controller.isApplying
+                ) {
+                    Task { await controller.confirmSync(.upload) }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(!result.hasRemote || controller.isApplying)
-
-                Button("本地 + 云") {
-                    Task { await controller.mergeThenUpload() }
+                syncActionButton(
+                    title: "本地 ← 云：覆盖本地",
+                    subtitle: "用云端整份替换本地并部署",
+                    tint: .indigo,
+                    prominent: true,
+                    disabled: !result.hasRemote || controller.isApplying
+                ) {
+                    Task { await controller.confirmSync(.download) }
                 }
-                .buttonStyle(.bordered)
-                .tint(.green)
-                .disabled(controller.isApplying)
+                syncActionButton(
+                    title: "本地 + 云：增量合并",
+                    subtitle: "保留两边独有词条后上传",
+                    tint: .green,
+                    prominent: false,
+                    disabled: controller.isApplying
+                ) {
+                    Task { await controller.confirmSync(.merge) }
+                }
             }
         }
         .padding()
         .background(.bar)
+    }
+
+    @ViewBuilder
+    private func syncActionButton(
+        title: String,
+        subtitle: String,
+        tint: Color,
+        prominent: Bool,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let label = VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(prominent ? Color.white.opacity(0.85) : Color.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 4)
+
+        if prominent {
+            Button(action: action) { label }
+                .buttonStyle(.borderedProminent)
+                .tint(tint)
+                .disabled(disabled)
+        } else {
+            Button(action: action) { label }
+                .buttonStyle(.bordered)
+                .tint(tint)
+                .disabled(disabled)
+        }
     }
 
     private func tabTitle(_ tab: CloudDictSyncController.DiffTab, result: DictSyncDiff.Result) -> String {

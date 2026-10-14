@@ -263,6 +263,14 @@ enum UserDictAutoSync {
         allowRetry: Bool
     ) async throws -> (text: String, tone: Tone) {
         let local = UserDictWriter.loadActiveDocument()
+        // 无 base 时的路径也可能差异巨大（如本地空、云端很多）
+        let probe = DictSyncDiff.compare(local: local, remote: remote)
+        if probe.isLargeDivergence {
+            return (
+                "自动同步已暂停：\(probe.largeDivergenceHint)请到「词库 › 云端词库」对比后手动选择同步方式。",
+                .attention
+            )
+        }
         let merged = DictSyncDiff.threeWayMerge(base: base, local: local, remote: remote)
         if merged.localChanged {
             setApplying(true)

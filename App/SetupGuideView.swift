@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 测试输入框类型（模拟不同宿主输入环境）
 private enum TestInputKind: String, CaseIterable, Identifiable {
@@ -38,8 +39,51 @@ private enum TestInputKind: String, CaseIterable, Identifiable {
     var isSecure: Bool { self == .password }
 }
 
+/// 设置侧栏分区（iPad 左菜单 / iPhone 推入子页共用）
+private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
+    case inputTest
+    case keyboardEnable
+    case lookAndFeel
+    case input
+    case lexicon
+    case config
+    case scheme
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .inputTest: return "输入测试"
+        case .keyboardEnable: return "启用键盘"
+        case .lookAndFeel: return "外观与触感"
+        case .input: return "输入"
+        case .lexicon: return "词库"
+        case .config: return "配置"
+        case .scheme: return "方案"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .inputTest: return "text.cursor"
+        case .keyboardEnable: return "keyboard"
+        case .lookAndFeel: return "paintpalette"
+        case .input: return "textformat"
+        case .lexicon: return "book"
+        case .config: return "hammer"
+        case .scheme: return "arrow.counterclockwise"
+        }
+    }
+}
+
 /// 容器 App：输入测试，其余设置按类别收进菜单
 struct SetupGuideView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    // 非 Optional，避免 List selection / tag 类型对不上导致点了没反应
+    @State private var selectedSection: SettingsSection = .inputTest
+    // 每次点侧栏递增；详情列用 UIKit popToRoot，因 SwiftUI .id 清不掉分栏里已 push 的子页
+    @State private var detailPopToken = UUID()
+    @State private var columnVisibility = NavigationSplitViewVisibility.all
     @State private var testText = ""
     @State private var testKind: TestInputKind = .text
     @FocusState private var isTestFieldFocused: Bool
@@ -50,104 +94,113 @@ struct SetupGuideView: View {
         return "\(short) (\(build))"
     }
 
+    // iPad / 宽屏用左右分栏；窄屏保持单栏推入
+    private var prefersSplitLayout: Bool {
+        horizontalSizeClass == .regular
+    }
+
     var body: some View {
+        Group {
+            if prefersSplitLayout {
+                ipadSplitRoot
+            } else {
+                phoneStackRoot
+            }
+        }
+        .onAppear {
+            _ = RimeResourceDeployer.syncBundledResourcesIfNeeded()
+        }
+    }
+
+    // MARK: - iPad：左菜单 + 右内容（仿系统设置）
+
+    private var ipadSplitRoot: some View {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
+            // logo / 版本不放进 selection List，否则无 tag 行会干扰选中
+            List {
+                Section {
+                    brandHeader
+                        .listRowBackground(Color.clear)
+                }
+
+                Section {
+                    ForEach(SettingsSection.allCases) { section in
+                        // 显式 Button 更新右侧；选中用圆角矩形，不铺满整行直角底
+                        Button {
+                            // 先换根再 pop，避免子页盖住新分区
+                            selectedSection = section
+                            detailPopToken = UUID()
+                        } label: {
+                            Label(section.title, systemImage: section.systemImage)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+                                .background {
+                                    if selectedSection == section {
+                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                            .fill(Color.accentColor.opacity(0.16))
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .listRowInsets(EdgeInsets(top: 3, leading: 12, bottom: 3, trailing: 12))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                    }
+                } header: {
+                    Text("设置")
+                }
+
+                Section {
+                    Text(appVersion)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                }
+            }
+            .navigationTitle("玫枫五笔")
+            .navigationBarTitleDisplayMode(.large)
+        } detail: {
+            // 不要对 NavigationStack 用 .id 整树重建：会弄丢 pop 观察者，且分栏底层栈仍在
+            NavigationStack {
+                detailContent(for: selectedSection)
+                    .toolbar {
+                        dismissKeyboardToolbar
+                    }
+                    // 挂在根页上：token 变化时对分栏 UINavigationController 执行 popToRoot
+                    .background(
+                        DetailStackPopToRoot(token: detailPopToken)
+                            .frame(width: 0, height: 0)
+                    )
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+    }
+
+    // MARK: - iPhone：单栏列表推入
+
+    private var phoneStackRoot: some View {
         NavigationStack {
             List {
-                // 顶部：logo + 小字 App 名
                 Section {
-                    HStack(spacing: 12) {
-                        Image("AppLogo")
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("玫枫五笔")
-                                .font(.title3.weight(.semibold))
-                            Text("Rime 五笔输入法")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(Color.clear)
+                    brandHeader
+                        .listRowBackground(Color.clear)
                 }
 
-                Section {
-                    Picker("输入环境", selection: $testKind) {
-                        ForEach(TestInputKind.allCases) { kind in
-                            Text(kind.rawValue).tag(kind)
-                        }
-                    }
-                    .onChange(of: testKind) { _ in
-                        // 切换环境时收起键盘再聚焦，促使系统刷新 textInput traits
-                        isTestFieldFocused = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                            isTestFieldFocused = true
-                        }
-                    }
+                inputTestSection
 
-                    Group {
-                        if testKind.isSecure {
-                            SecureField("在此输入以测试键盘…", text: $testText)
-                                .textContentType(testKind.textContentType)
-                        } else {
-                            TextField("在此输入以测试键盘…", text: $testText, axis: .vertical)
-                                .lineLimit(3...6)
-                                .keyboardType(testKind.keyboardType)
-                                .textContentType(testKind.textContentType)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                    }
-                    .focused($isTestFieldFocused)
-
-                    Button("清空", role: .destructive) {
-                        testText = ""
-                    }
-                    .disabled(testText.isEmpty)
-                } header: {
-                    Text("输入测试")
-                } footer: {
-                    Text("可切换密码 / 数字等环境做回归。点输入框后在系统键盘列表选「玫枫五笔」。")
-                }
-
-                // 每个类别一个入口，具体选项进子页
                 Section("设置") {
-                    NavigationLink {
-                        KeyboardEnableSettingsView()
-                    } label: {
-                        Label("启用键盘", systemImage: "keyboard")
-                    }
-                    NavigationLink {
-                        LookAndFeelSettingsView()
-                    } label: {
-                        Label("外观与触感", systemImage: "paintpalette")
-                    }
-                    NavigationLink {
-                        InputBehaviorSettingsView()
-                    } label: {
-                        Label("输入", systemImage: "textformat")
-                    }
-                    NavigationLink {
-                        UserLexiconView()
-                    } label: {
-                        Label("词库", systemImage: "book")
-                    }
-                    NavigationLink {
-                        ConfigSettingsView()
-                    } label: {
-                        Label("配置", systemImage: "hammer")
-                    }
-                    NavigationLink {
-                        SchemeSettingsView()
-                    } label: {
-                        Label("方案", systemImage: "arrow.counterclockwise")
+                    ForEach(SettingsSection.allCases.filter { $0 != .inputTest }) { section in
+                        NavigationLink {
+                            detailContent(for: section)
+                        } label: {
+                            Label(section.title, systemImage: section.systemImage)
+                        }
                     }
                 }
 
-                // 版本号跟列表一起滚，放在最底部
                 Section {
                     Text(appVersion)
                         .font(.caption2)
@@ -159,21 +212,153 @@ struct SetupGuideView: View {
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // 键盘上方仅放收起图标，无底板
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button {
-                        isTestFieldFocused = false
-                    } label: {
-                        Image(systemName: "keyboard.chevron.compact.down")
-                            .font(.body.weight(.semibold))
-                    }
-                    .buttonStyle(.plain)
+                dismissKeyboardToolbar
+            }
+        }
+    }
+
+    // MARK: - 共用区块
+
+    private var brandHeader: some View {
+        HStack(spacing: 12) {
+            Image("AppLogo")
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("玫枫五笔")
+                    .font(.title3.weight(.semibold))
+                Text("Rime 五笔输入法")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ToolbarContentBuilder
+    private var dismissKeyboardToolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button {
+                isTestFieldFocused = false
+            } label: {
+                Image(systemName: "keyboard.chevron.compact.down")
+                    .font(.body.weight(.semibold))
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    @ViewBuilder
+    private func detailContent(for section: SettingsSection) -> some View {
+        switch section {
+        case .inputTest:
+            List {
+                inputTestSection
+            }
+            .navigationTitle("输入测试")
+            .navigationBarTitleDisplayMode(.inline)
+        case .keyboardEnable:
+            KeyboardEnableSettingsView()
+        case .lookAndFeel:
+            LookAndFeelSettingsView()
+        case .input:
+            InputBehaviorSettingsView()
+        case .lexicon:
+            UserLexiconView()
+        case .config:
+            ConfigSettingsView()
+        case .scheme:
+            SchemeSettingsView()
+        }
+    }
+
+    private var inputTestSection: some View {
+        Section {
+            Picker("输入环境", selection: $testKind) {
+                ForEach(TestInputKind.allCases) { kind in
+                    Text(kind.rawValue).tag(kind)
                 }
             }
-            .onAppear {
-                _ = RimeResourceDeployer.syncBundledResourcesIfNeeded()
+            .onChange(of: testKind) { _ in
+                // 切换环境时收起键盘再聚焦，促使系统刷新 textInput traits
+                isTestFieldFocused = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                    isTestFieldFocused = true
+                }
             }
+
+            Group {
+                if testKind.isSecure {
+                    SecureField("在此输入以测试键盘…", text: $testText)
+                        .textContentType(testKind.textContentType)
+                } else {
+                    TextField("在此输入以测试键盘…", text: $testText, axis: .vertical)
+                        .lineLimit(3...6)
+                        .keyboardType(testKind.keyboardType)
+                        .textContentType(testKind.textContentType)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+            }
+            .focused($isTestFieldFocused)
+
+            Button("清空", role: .destructive) {
+                testText = ""
+            }
+            .disabled(testText.isEmpty)
+        } header: {
+            // iPhone 根列表需要分区标题；iPad 详情页已有 navigationTitle，隐藏重复
+            if !prefersSplitLayout {
+                Text("输入测试")
+            }
+        } footer: {
+            Text("可切换密码 / 数字等环境做回归。点输入框后在系统键盘列表选「玫枫五笔」。")
+        }
+    }
+}
+
+/// NavigationSplitView 详情列底层是 UINavigationController：侧栏切换时 SwiftUI 只换根，已 push 的子页仍盖着。
+/// token 变化时对该导航控制器 popToRoot，右侧立刻回到新分区根页。
+private struct DetailStackPopToRoot: UIViewControllerRepresentable {
+    let token: UUID
+
+    func makeUIViewController(context: Context) -> Controller {
+        Controller()
+    }
+
+    func updateUIViewController(_ uiViewController: Controller, context: Context) {
+        uiViewController.popToRootIfTokenChanged(token)
+    }
+
+    final class Controller: UIViewController {
+        private var lastToken: UUID?
+
+        func popToRootIfTokenChanged(_ token: UUID) {
+            guard lastToken != token else { return }
+            lastToken = token
+            // 不依赖 lastToken 是否曾赋值：根页随分区切换重建观察者时，仍靠 count>1 判断该不该 pop
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                guard let nav = Self.enclosingNavigationController(from: self) else { return }
+                guard nav.viewControllers.count > 1 else { return }
+                nav.popToRootViewController(animated: false)
+            }
+        }
+
+        // 从宿主 VC 向上找分栏详情列的 UINavigationController
+        private static func enclosingNavigationController(from vc: UIViewController) -> UINavigationController? {
+            if let nav = vc.navigationController { return nav }
+            var current: UIViewController? = vc.parent
+            while let c = current {
+                if let nav = c as? UINavigationController { return nav }
+                if let nav = c.navigationController { return nav }
+                current = c.parent
+            }
+            return nil
         }
     }
 }
@@ -298,7 +483,7 @@ private struct LookAndFeelSettingsView: View {
     }
 }
 
-/// 符号页与标点
+/// 输入页：符号键盘行为 + 标点改键（同页展开，不再套一层）
 private struct InputBehaviorSettingsView: View {
     @State private var closeSymbolPage = KeyboardPrefs.closesSymbolPageAfterInput
 
@@ -309,12 +494,12 @@ private struct InputBehaviorSettingsView: View {
                     .onChange(of: closeSymbolPage) { value in
                         KeyboardPrefs.closesSymbolPageAfterInput = value
                     }
-                NavigationLink("标点符号") {
-                    PunctuationSettingsView()
-                }
             } footer: {
-                Text("开关打开时，在数字或符号键盘上点一个数字、标点或符号就回到字母。数字页上的小数点和冒号仍留在当前页。关闭后留在符号键盘，方便连续输入。标点默认直接上屏。在「标点符号」里可以改某一键的输出，或改成候选列表后空格、点选上屏。多个候选时，点候选栏「排序」拖动调整，只改被拖动那一条的权重，幅度为 5 或 10。")
+                Text("开关打开时，在数字或符号键盘上点一个数字、标点或符号就回到字母。数字页上的小数点和冒号仍留在当前页。关闭后留在符号键盘，方便连续输入。")
             }
+
+            // 标点设置直接铺在本页，无需再点进子页
+            PunctuationSettingsSections()
         }
         .navigationTitle("输入")
         .navigationBarTitleDisplayMode(.inline)

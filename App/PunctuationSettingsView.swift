@@ -1,29 +1,21 @@
 import SwiftUI
 
-/// 标点页：可改输出内容，并选择直接上屏或在候选栏里点选。默认全部直接上屏第一项。
-struct PunctuationSettingsView: View {
+/// 标点设置区块：嵌进「输入」页 List，不再单独推一层
+struct PunctuationSettingsSections: View {
     @State private var revision = 0
     @State private var confirmRestore = false
 
+    @ViewBuilder
     var body: some View {
-        List {
-            Section {
-                Button("恢复默认", role: .destructive) {
-                    confirmRestore = true
-                }
-            } footer: {
-                Text("输出内容和输出方式都会回到默认：每键直接上屏第一项。多项用空格分开，例如「% ％ ° ℃」。")
+        Section {
+            Button("恢复默认", role: .destructive) {
+                confirmRestore = true
             }
-
-            Section("按键与输出") {
-                ForEach(PunctuationPrefs.items, id: \.key) { item in
-                    PunctuationKeyRow(item: item)
-                }
-            }
+        } header: {
+            Text("标点符号")
+        } footer: {
+            Text("输出内容和输出方式都会回到默认：每键直接上屏第一项。多项用空格分开，例如「% ％ ° ℃」。默认直接上屏；可选候选列表后空格、点选上屏。多个候选时，点候选栏「排序」拖动调整，只改被拖动那一条的权重，幅度为 5 或 10。")
         }
-        .id(revision)
-        .navigationTitle("标点符号")
-        .navigationBarTitleDisplayMode(.inline)
         .confirmationDialog("恢复默认标点？", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("恢复默认", role: .destructive) {
                 PunctuationPrefs.restoreDefaults()
@@ -33,6 +25,24 @@ struct PunctuationSettingsView: View {
         } message: {
             Text("输出内容和输出方式都会回到默认，每键直接上屏第一项。")
         }
+
+        Section("按键与输出") {
+            ForEach(PunctuationPrefs.items, id: \.key) { item in
+                PunctuationKeyRow(item: item)
+            }
+        }
+        .id(revision)
+    }
+}
+
+/// 标点页：可改输出内容，并选择直接上屏或在候选栏里点选。默认全部直接上屏第一项。
+struct PunctuationSettingsView: View {
+    var body: some View {
+        List {
+            PunctuationSettingsSections()
+        }
+        .navigationTitle("标点符号")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

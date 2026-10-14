@@ -30,6 +30,46 @@ enum DictSyncDiff {
         var isIdentical: Bool {
             hasRemote && onlyLocal.isEmpty && onlyRemote.isEmpty && changed.isEmpty
         }
+
+        /// 差异条数（仅本地 + 仅云端 + 内容不同）
+        var divergentCount: Int {
+            onlyLocal.count + onlyRemote.count + changed.count
+        }
+
+        /// 差异巨大：一侧近空另一侧很多，或分歧占比过高。此时应让用户手动选同步方向。
+        var isLargeDivergence: Bool {
+            guard !isIdentical else { return false }
+            // 本地空 / 近空，云端已有不少词
+            if localCount == 0 && remoteCount >= 5 { return true }
+            if localCount <= 2 && remoteCount >= 20 { return true }
+            // 云端空 / 近空，本地已有不少词（覆盖云端或拉空本地都危险）
+            if hasRemote && remoteCount == 0 && localCount >= 5 { return true }
+            if hasRemote && remoteCount <= 2 && localCount >= 20 { return true }
+            // 绝对分歧条数或相对占比过高
+            if divergentCount >= 30 { return true }
+            let total = max(localCount, remoteCount, 1)
+            if divergentCount >= 10 && Double(divergentCount) / Double(total) >= 0.5 {
+                return true
+            }
+            return false
+        }
+
+        /// 给用户看的简短风险说明
+        var largeDivergenceHint: String {
+            if localCount == 0 && remoteCount > 0 {
+                return "本地词库为空，云端有 \(remoteCount) 条。若选「本地 → 云」会清空云端。"
+            }
+            if hasRemote && remoteCount == 0 && localCount > 0 {
+                return "云端无备份或为空，本地有 \(localCount) 条。若选「本地 ← 云」会清空本地。"
+            }
+            if localCount <= 2 && remoteCount >= 20 {
+                return "本地仅 \(localCount) 条，云端有 \(remoteCount) 条，差异很大。"
+            }
+            if hasRemote && remoteCount <= 2 && localCount >= 20 {
+                return "云端仅 \(remoteCount) 条，本地有 \(localCount) 条，差异很大。"
+            }
+            return "本地 \(localCount) 条、云端 \(remoteCount) 条，共 \(divergentCount) 条不一致，请确认同步方式。"
+        }
     }
 
     static func flatten(_ document: UserDictDocument) -> [WordItem] {
