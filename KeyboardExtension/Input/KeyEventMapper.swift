@@ -10,15 +10,30 @@ enum KeyAction: Equatable {
     case switchToLetters
     case switchToNumbers
     case switchToSymbols
-    /// 中英文切换（原地球键位置）
+    /// 中英文切换
     case toggleLanguage
+    /// 切换系统输入法（地球键；仅 needsInputModeSwitchKey 为 true 时显示）
+    case nextInputMode
     case dismiss
+    /// Tab（iPad 展开布局）
+    case tab
+    /// 听写占位（扩展无系统听写 API，仅视觉对齐）
+    case dictation
+    /// 占位空键（数字/符号页左侧宽键）
+    case noop
 }
 
 enum KeyboardPage: Int {
     case letters
     case numbers
     case symbols
+}
+
+/// 键面主标题锚点（iPad 功能键贴近系统贴边）
+enum KeyTitleAnchor {
+    case center
+    case bottomLeading
+    case bottomTrailing
 }
 
 struct KeySpec {
@@ -37,6 +52,11 @@ struct KeySpec {
     let symbolPointSize: CGFloat
     /// 键面字重（中文粗体）
     let titleWeight: UIFont.Weight
+    /// 下滑输入的次要字符（iPad Key Flick）
+    let secondaryTitle: String?
+    /// 空格等角标（如中文「五」）
+    let badgeTitle: String?
+    let titleAnchor: KeyTitleAnchor
 
     init(
         title: String,
@@ -48,7 +68,10 @@ struct KeySpec {
         imageTint: UIColor? = nil,
         showsCornerDot: Bool = false,
         symbolPointSize: CGFloat = 18,
-        titleWeight: UIFont.Weight = .regular
+        titleWeight: UIFont.Weight = .regular,
+        secondaryTitle: String? = nil,
+        badgeTitle: String? = nil,
+        titleAnchor: KeyTitleAnchor = .center
     ) {
         self.title = title
         self.action = action
@@ -60,5 +83,27 @@ struct KeySpec {
         self.showsCornerDot = showsCornerDot
         self.symbolPointSize = symbolPointSize
         self.titleWeight = titleWeight
+        self.secondaryTitle = secondaryTitle
+        self.badgeTitle = badgeTitle
+        self.titleAnchor = titleAnchor
+    }
+
+    // 仅改标题锚点，其它字段保持不变
+    func with(titleAnchor: KeyTitleAnchor) -> KeySpec {
+        KeySpec(
+            title: title,
+            action: action,
+            widthFactor: widthFactor,
+            isSpecial: isSpecial,
+            showsPopup: showsPopup,
+            systemImage: systemImage,
+            imageTint: imageTint,
+            showsCornerDot: showsCornerDot,
+            symbolPointSize: symbolPointSize,
+            titleWeight: titleWeight,
+            secondaryTitle: secondaryTitle,
+            badgeTitle: badgeTitle,
+            titleAnchor: titleAnchor
+        )
     }
 }

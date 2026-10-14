@@ -12,6 +12,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         let view = SystemLikeKeyboardView()
         view.delegate = self
         view.candidateDelegate = self
+        // 须在首次 reloadKeys 前挂上，地球键才能收到 handleInputModeList
+        view.inputModeSwitchTarget = self
         return view
     }()
 
@@ -66,6 +68,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         keyboardView.updateReturnKey(textProxy.returnKeyTitle)
         keyboardView.applyTraitCollection(traitCollection)
+        // 连接建立后再读；系统已提供底部切换入口时不在键面画地球键
+        syncNeedsInputModeSwitchKey()
         startEngineIfNeeded()
         // 完全访问关闭时扩展没有网络，自动同步留到 App 前台或下次打开键盘。
         UserDictAutoSync.canReachNetwork = { [weak self] in
@@ -76,6 +80,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         refreshCandidates()
         // 切换输入法后系统会重布高度，下一帧再校准固定高度
         DispatchQueue.main.async { [weak self] in
+            self?.syncNeedsInputModeSwitchKey()
             self?.syncKeyboardHeight()
         }
     }
@@ -90,11 +95,18 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        syncNeedsInputModeSwitchKey()
         applyImmediateEdgeTouchDelivery()
         // 系统可能在键盘完成转场后重新安装边缘手势，下一帧再处理一次
         DispatchQueue.main.async { [weak self] in
             self?.applyImmediateEdgeTouchDelivery()
+            self?.syncNeedsInputModeSwitchKey()
         }
+    }
+
+    /// 按系统 needsInputModeSwitchKey 决定键面是否显示地球键
+    private func syncNeedsInputModeSwitchKey() {
+        keyboardView.setNeedsInputModeSwitchKey(needsInputModeSwitchKey)
     }
 
     override func viewDidLayoutSubviews() {
@@ -403,8 +415,16 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             }
             keyboardView.toggleLanguage()
             refreshCandidates()
+        case .nextInputMode:
+            // 触摸全程已走 handleInputModeList，这里不会被点到
+            break
         case .dismiss:
             dismissKeyboard()
+        case .tab:
+            textProxy.insertText("\t")
+        case .dictation, .noop:
+            // 听写无公开 API；空键仅占位对齐系统布局
+            break
         }
     }
 
@@ -678,8 +698,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             keyboardView.endPickingRecentHanzi()
             keyboardView.toggleLanguage()
             refreshCandidates()
-        case .dismiss:
-            dismissKeyboard()
+        case .nextInputMode, .dismiss:
+            // 地球键走 handleInputModeList；收起仍可 dismiss
+            if case .dismiss = key { dismissKeyboard() }
         default:
             break
         }

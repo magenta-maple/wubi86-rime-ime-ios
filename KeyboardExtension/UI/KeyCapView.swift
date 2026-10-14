@@ -1,7 +1,7 @@
 import UIKit
 
 /// 单个键帽：外层为无盲区热区方块，内层 face 才是可见键面（间隙均分进相邻热区）
-/// 整个外层 UIControl 都响应按键；空格支持长按滑移光标
+/// 整个外层 UIControl 都响应按键；空格支持长按滑移光标；iPad 支持下滑次要字符
 final class KeyCapView: UIControl {
     /// 默认把原 6pt 行内缝、约 11pt 行缝各分一半进上下左右 inset
     static let defaultFaceInsets = UIEdgeInsets(top: 5.5, left: 3, bottom: 5.5, right: 3)
@@ -9,16 +9,31 @@ final class KeyCapView: UIControl {
     private let faceView = UIView()
     private let titleLabel = UILabel()
     private let iconView = UIImageView()
-    private let secondaryLabel = UILabel()
+    private let capsDotLabel = UILabel()
+    private let flickLabel = UILabel()
+    private let badgeLabel = UILabel()
     private var theme = KeyboardTheme.current(style: .light)
     private(set) var spec: KeySpec
     private var faceInsets: UIEdgeInsets
+    // 手机默认字号；iPad 展开键盘会按键面放大
+    private var letterPointSize: CGFloat = 20
+    private var widePointSize: CGFloat = 15
     private var iconWidthConstraint: NSLayoutConstraint!
     private var iconHeightConstraint: NSLayoutConstraint!
     private var faceTop: NSLayoutConstraint!
     private var faceLeading: NSLayoutConstraint!
     private var faceBottom: NSLayoutConstraint!
     private var faceTrailing: NSLayoutConstraint!
+    private var titleCenterX: NSLayoutConstraint!
+    private var titleCenterY: NSLayoutConstraint!
+    private var titleLeading: NSLayoutConstraint!
+    private var titleBottom: NSLayoutConstraint!
+    private var titleTrailing: NSLayoutConstraint!
+    private var iconCenterX: NSLayoutConstraint!
+    private var iconCenterY: NSLayoutConstraint!
+    private var iconLeading: NSLayoutConstraint!
+    private var iconBottom: NSLayoutConstraint!
+    private var iconTrailing: NSLayoutConstraint!
 
     var onTouchDown: ((KeyCapView) -> Void)?
     var onTouchUp: ((KeyCapView) -> Void)?
@@ -27,6 +42,8 @@ final class KeyCapView: UIControl {
     var onSpaceCursorStep: ((Int) -> Void)?
     var onSpaceCursorBegan: (() -> Void)?
     var onSpaceCursorEnded: (() -> Void)?
+    /// 本次抬起是否应提交次要字符（下滑）
+    private(set) var shouldCommitSecondary = false
 
     private var deleteRepeatTimer: Timer?
     private var deleteArmed = false
@@ -35,10 +52,12 @@ final class KeyCapView: UIControl {
     private var spaceLongPressTimer: Timer?
     private var isSpaceCursorMode = false
     private var lastTouchScreenX: CGFloat = 0
+    private var touchStartY: CGFloat = 0
     private var spaceDragAccumulated: CGFloat = 0
     private let spaceCursorStepWidth: CGFloat = 10
     /// 按下后多久进入连删
     private let deleteRepeatDelay: TimeInterval = 0.2
+    private let flickDistance: CGFloat = 14
 
     init(spec: KeySpec, faceInsets: UIEdgeInsets = KeyCapView.defaultFaceInsets) {
         self.spec = spec
@@ -71,6 +90,19 @@ final class KeyCapView: UIControl {
         faceTrailing.constant = -insets.right
     }
 
+    // 按当前键面大小更新字号和圆角，避免 iPad 大键仍用手机字号
+    func applyFaceMetrics(letterPointSize: CGFloat, widePointSize: CGFloat, cornerRadius: CGFloat) {
+        let changed = self.letterPointSize != letterPointSize
+            || self.widePointSize != widePointSize
+            || faceView.layer.cornerRadius != cornerRadius
+        self.letterPointSize = letterPointSize
+        self.widePointSize = widePointSize
+        faceView.layer.cornerRadius = cornerRadius
+        if changed {
+            apply(spec: spec)
+        }
+    }
+
     private func setup() {
         backgroundColor = .clear
         isOpaque = false
@@ -93,12 +125,24 @@ final class KeyCapView: UIControl {
         iconView.isHidden = true
         faceView.addSubview(iconView)
 
-        secondaryLabel.textAlignment = .center
-        secondaryLabel.font = .systemFont(ofSize: 8, weight: .bold)
-        secondaryLabel.translatesAutoresizingMaskIntoConstraints = false
-        secondaryLabel.isHidden = true
-        secondaryLabel.text = "●"
-        faceView.addSubview(secondaryLabel)
+        capsDotLabel.textAlignment = .center
+        capsDotLabel.font = .systemFont(ofSize: 8, weight: .bold)
+        capsDotLabel.translatesAutoresizingMaskIntoConstraints = false
+        capsDotLabel.isHidden = true
+        capsDotLabel.text = "●"
+        faceView.addSubview(capsDotLabel)
+
+        flickLabel.textAlignment = .center
+        flickLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        flickLabel.translatesAutoresizingMaskIntoConstraints = false
+        flickLabel.isHidden = true
+        faceView.addSubview(flickLabel)
+
+        badgeLabel.textAlignment = .center
+        badgeLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
+        badgeLabel.isHidden = true
+        faceView.addSubview(badgeLabel)
 
         iconWidthConstraint = iconView.widthAnchor.constraint(equalToConstant: 22)
         iconHeightConstraint = iconView.heightAnchor.constraint(equalToConstant: 22)
@@ -107,35 +151,62 @@ final class KeyCapView: UIControl {
         faceBottom = faceView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -faceInsets.bottom)
         faceTrailing = faceView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -faceInsets.right)
 
+        titleCenterX = titleLabel.centerXAnchor.constraint(equalTo: faceView.centerXAnchor)
+        titleCenterY = titleLabel.centerYAnchor.constraint(equalTo: faceView.centerYAnchor)
+        titleLeading = titleLabel.leadingAnchor.constraint(equalTo: faceView.leadingAnchor, constant: 8)
+        titleBottom = titleLabel.bottomAnchor.constraint(equalTo: faceView.bottomAnchor, constant: -6)
+        titleTrailing = titleLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -8)
+        titleLeading.isActive = false
+        titleBottom.isActive = false
+        titleTrailing.isActive = false
+
+        iconCenterX = iconView.centerXAnchor.constraint(equalTo: faceView.centerXAnchor)
+        iconCenterY = iconView.centerYAnchor.constraint(equalTo: faceView.centerYAnchor)
+        iconLeading = iconView.leadingAnchor.constraint(equalTo: faceView.leadingAnchor, constant: 8)
+        iconBottom = iconView.bottomAnchor.constraint(equalTo: faceView.bottomAnchor, constant: -6)
+        iconTrailing = iconView.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -8)
+        iconLeading.isActive = false
+        iconBottom.isActive = false
+        iconTrailing.isActive = false
+
         NSLayoutConstraint.activate([
             faceTop, faceLeading, faceBottom, faceTrailing,
-            titleLabel.centerXAnchor.constraint(equalTo: faceView.centerXAnchor),
-            titleLabel.centerYAnchor.constraint(equalTo: faceView.centerYAnchor),
+            titleCenterX, titleCenterY,
             titleLabel.leadingAnchor.constraint(greaterThanOrEqualTo: faceView.leadingAnchor, constant: 2),
             titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: faceView.trailingAnchor, constant: -2),
-            iconView.centerXAnchor.constraint(equalTo: faceView.centerXAnchor),
-            iconView.centerYAnchor.constraint(equalTo: faceView.centerYAnchor),
+            iconCenterX, iconCenterY,
             iconWidthConstraint,
             iconHeightConstraint,
-            secondaryLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 2),
-            secondaryLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -3)
+            capsDotLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 2),
+            capsDotLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -3),
+            flickLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 3),
+            flickLabel.centerXAnchor.constraint(equalTo: faceView.centerXAnchor),
+            badgeLabel.bottomAnchor.constraint(equalTo: faceView.bottomAnchor, constant: -4),
+            badgeLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -8)
         ])
     }
 
     func apply(spec: KeySpec) {
         self.spec = spec
         let isWideSpecial = spec.widthFactor >= 1.4
-        let size: CGFloat = isWideSpecial ? 15 : 20
+        let size = isWideSpecial ? widePointSize : letterPointSize
         let weight: UIFont.Weight = isWideSpecial ? .medium : spec.titleWeight
         titleLabel.font = .systemFont(ofSize: size, weight: weight)
+        // 次要字符随键面缩放
+        let flickSize = max(9, (letterPointSize * 0.48).rounded())
+        flickLabel.font = .systemFont(ofSize: flickSize, weight: .regular)
+        badgeLabel.font = .systemFont(ofSize: max(10, flickSize), weight: .regular)
 
         if let name = spec.systemImage {
-            let config = UIImage.SymbolConfiguration(pointSize: spec.symbolPointSize, weight: .medium)
+            // 图标跟字母字号一起放大，手机上 letterPointSize 为 20，比例是 1
+            let symbolScale = letterPointSize / 20
+            let symbolSize = spec.symbolPointSize * symbolScale
+            let config = UIImage.SymbolConfiguration(pointSize: symbolSize, weight: .medium)
             iconView.image = UIImage(systemName: name, withConfiguration: config)
             iconView.isHidden = false
             titleLabel.isHidden = true
             titleLabel.text = nil
-            let box = max(22, spec.symbolPointSize + 4)
+            let box = max(22, symbolSize + 4)
             iconWidthConstraint.constant = box
             iconHeightConstraint.constant = box
         } else {
@@ -144,8 +215,60 @@ final class KeyCapView: UIControl {
             titleLabel.isHidden = false
             titleLabel.text = spec.title
         }
-        secondaryLabel.isHidden = !spec.showsCornerDot
+
+        if let secondary = spec.secondaryTitle, !secondary.isEmpty {
+            flickLabel.text = secondary
+            flickLabel.isHidden = false
+        } else {
+            flickLabel.text = nil
+            flickLabel.isHidden = true
+        }
+
+        if let badge = spec.badgeTitle, !badge.isEmpty {
+            badgeLabel.text = badge
+            badgeLabel.isHidden = false
+        } else {
+            badgeLabel.text = nil
+            badgeLabel.isHidden = true
+        }
+
+        capsDotLabel.isHidden = !spec.showsCornerDot
+        applyTitleAnchor(spec.titleAnchor)
         refreshColors()
+    }
+
+    private func applyTitleAnchor(_ anchor: KeyTitleAnchor) {
+        titleCenterX.isActive = false
+        titleCenterY.isActive = false
+        titleLeading.isActive = false
+        titleBottom.isActive = false
+        titleTrailing.isActive = false
+        iconCenterX.isActive = false
+        iconCenterY.isActive = false
+        iconLeading.isActive = false
+        iconBottom.isActive = false
+        iconTrailing.isActive = false
+
+        switch anchor {
+        case .center:
+            titleCenterX.isActive = true
+            titleCenterY.isActive = true
+            iconCenterX.isActive = true
+            iconCenterY.isActive = true
+            titleLabel.textAlignment = .center
+        case .bottomLeading:
+            titleLeading.isActive = true
+            titleBottom.isActive = true
+            iconLeading.isActive = true
+            iconBottom.isActive = true
+            titleLabel.textAlignment = .left
+        case .bottomTrailing:
+            titleTrailing.isActive = true
+            titleBottom.isActive = true
+            iconTrailing.isActive = true
+            iconBottom.isActive = true
+            titleLabel.textAlignment = .right
+        }
     }
 
     func apply(theme: KeyboardTheme) {
@@ -161,8 +284,21 @@ final class KeyCapView: UIControl {
         } else {
             faceView.backgroundColor = base
         }
-        titleLabel.textColor = theme.keyTitle
-        secondaryLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
+        // 下滑时主字号显示次要字符，颜色用主色
+        if shouldCommitSecondary, let secondary = spec.secondaryTitle, !secondary.isEmpty {
+            titleLabel.text = secondary
+            titleLabel.textColor = theme.keyTitle
+            flickLabel.alpha = 0.2
+        } else {
+            if spec.systemImage == nil {
+                titleLabel.text = spec.title
+            }
+            titleLabel.textColor = theme.keyTitle
+            flickLabel.alpha = 1
+        }
+        capsDotLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
+        flickLabel.textColor = theme.keyTitle.withAlphaComponent(0.45)
+        badgeLabel.textColor = theme.keyTitle.withAlphaComponent(0.4)
         iconView.tintColor = spec.imageTint ?? theme.keyTitle
     }
 
@@ -205,8 +341,10 @@ final class KeyCapView: UIControl {
     // MARK: - 其它键（UIControl）
 
     /// 由键盘统一触摸面调用，效果与直接点到本键完全一致
-    func beginRoutedTouch(atScreenX screenX: CGFloat) {
-        lastTouchScreenX = screenX
+    func beginRoutedTouch(at point: CGPoint) {
+        lastTouchScreenX = point.x
+        touchStartY = point.y
+        shouldCommitSecondary = false
         if case .delete = spec.action {
             beginDeletePress()
         } else {
@@ -214,9 +352,10 @@ final class KeyCapView: UIControl {
         }
     }
 
-    func moveRoutedTouch(toScreenX screenX: CGFloat) {
+    func moveRoutedTouch(to point: CGPoint) {
+        updateFlick(with: point.y)
         guard case .space = spec.action, isSpaceCursorMode else { return }
-        updateSpaceCursor(toScreenX: screenX)
+        updateSpaceCursor(toScreenX: point.x)
     }
 
     func endRoutedTouch() {
@@ -237,6 +376,7 @@ final class KeyCapView: UIControl {
 
     private func handleTouchDown() {
         isHighlighted = true
+        shouldCommitSecondary = false
         onTouchDown?(self)
         if case .space = spec.action {
             spaceLongPressTimer?.invalidate()
@@ -252,7 +392,11 @@ final class KeyCapView: UIControl {
     private func handleTouchUpInside() {
         spaceLongPressTimer?.invalidate()
         spaceLongPressTimer = nil
-        defer { isHighlighted = false }
+        defer {
+            isHighlighted = false
+            shouldCommitSecondary = false
+            refreshColors()
+        }
         if isSpaceCursorMode {
             endSpaceCursorMode()
             return
@@ -266,14 +410,33 @@ final class KeyCapView: UIControl {
         if isSpaceCursorMode {
             endSpaceCursorMode()
         }
+        shouldCommitSecondary = false
         isHighlighted = false
+        refreshColors()
+    }
+
+    private func updateFlick(with screenY: CGFloat) {
+        guard let secondary = spec.secondaryTitle, !secondary.isEmpty else { return }
+        let dy = screenY - touchStartY
+        let flicked = dy >= flickDistance
+        guard flicked != shouldCommitSecondary else { return }
+        shouldCommitSecondary = flicked
+        refreshColors()
     }
 
     // MARK: - 空格光标
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard case .space = spec.action, isSpaceCursorMode, let touch = touches.first else { return }
-        updateSpaceCursor(toScreenX: touch.location(in: nil).x)
+        // 地球键必须走 UIControl，系统才能收到 allTouchEvents
+        if case .nextInputMode = spec.action {
+            super.touchesMoved(touches, with: event)
+            return
+        }
+        guard let touch = touches.first else { return }
+        let point = touch.location(in: nil)
+        updateFlick(with: point.y)
+        guard case .space = spec.action, isSpaceCursorMode else { return }
+        updateSpaceCursor(toScreenX: point.x)
     }
 
     private func updateSpaceCursor(toScreenX screenX: CGFloat) {
@@ -291,9 +454,18 @@ final class KeyCapView: UIControl {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let touch = touches.first {
-            lastTouchScreenX = touch.location(in: nil).x
+        // 地球键：先交给 UIControl 再做按下态/触感，否则 handleInputModeList 无事件
+        if case .nextInputMode = spec.action {
+            super.touchesBegan(touches, with: event)
+            handleTouchDown()
+            return
         }
+        if let touch = touches.first {
+            let point = touch.location(in: nil)
+            lastTouchScreenX = point.x
+            touchStartY = point.y
+        }
+        shouldCommitSecondary = false
         // 不走 UIControl tracking：触点落在格子任意位置都直接按下本键
         if case .delete = spec.action {
             beginDeletePress()
@@ -303,6 +475,11 @@ final class KeyCapView: UIControl {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if case .nextInputMode = spec.action {
+            super.touchesEnded(touches, with: event)
+            handleTouchUpInside()
+            return
+        }
         if case .delete = spec.action {
             finishDeletePress()
             return
@@ -315,6 +492,11 @@ final class KeyCapView: UIControl {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if case .nextInputMode = spec.action {
+            super.touchesCancelled(touches, with: event)
+            handleTouchCancel()
+            return
+        }
         if case .delete = spec.action {
             finishDeletePress()
         } else {
