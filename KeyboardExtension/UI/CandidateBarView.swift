@@ -366,6 +366,9 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
 
     private var containerLeadingNormal: NSLayoutConstraint!
     private var containerLeadingAddWord: NSLayoutConstraint!
+    // 有工具栏时贴胶囊左侧；英文隐藏工具栏时贴栏右缘
+    private var containerTrailingToTools: NSLayoutConstraint!
+    private var containerTrailingFull: NSLayoutConstraint!
     private var loneCodeWidth: NSLayoutConstraint!
     // 工具胶囊用固定宽度，避免被左侧候选字挤成 0
     private var toolCapsuleWidth: NSLayoutConstraint!
@@ -579,6 +582,13 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         // 按当前可见按钮量宽，切换模式时再改
         toolCapsuleWidth = toolCapsule.widthAnchor.constraint(equalToConstant: measuredToolCapsuleWidth())
         toolCapsuleWidth.priority = .required
+        containerTrailingToTools = candidatesContainer.trailingAnchor.constraint(
+            equalTo: toolCapsule.leadingAnchor, constant: -8
+        )
+        containerTrailingFull = candidatesContainer.trailingAnchor.constraint(
+            equalTo: trailingAnchor, constant: -8
+        )
+        containerTrailingFull.isActive = false
 
         NSLayoutConstraint.activate([
             heightAnchor.constraint(equalToConstant: 52),
@@ -612,7 +622,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             addWordStatusStack.widthAnchor.constraint(lessThanOrEqualToConstant: 148),
 
             containerLeadingNormal,
-            candidatesContainer.trailingAnchor.constraint(equalTo: toolCapsule.leadingAnchor, constant: -8),
+            containerTrailingToTools,
             // 候选区铺满键上整块区域（顶到底）
             candidatesContainer.topAnchor.constraint(equalTo: topAnchor),
             candidatesContainer.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -667,6 +677,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     func setEnglishMode(_ english: Bool) {
         isEnglishMode = english
         refreshCandidatesAreaVisibility()
+        refreshToolCapsuleVisibility()
     }
 
     // 英文模式在候选区显示淡色 English；中文按编码/候选显隐
@@ -692,6 +703,16 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         if !idle {
             refreshCodeDisplay()
         }
+    }
+
+    // 英文直出时收起展开/造词/排序；造词或滑选中仍保留操作按钮
+    private func refreshToolCapsuleVisibility() {
+        let hideTools = isEnglishMode && !isAddWordMode && !isPickingRecentHanzi
+        guard toolCapsule.isHidden != hideTools || containerTrailingFull.isActive != hideTools else { return }
+        toolCapsule.isHidden = hideTools
+        containerTrailingToTools.isActive = !hideTools
+        containerTrailingFull.isActive = hideTools
+        setNeedsLayout()
     }
 
     private func applyToolCapsuleChrome() {
@@ -767,6 +788,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
 
         // 先切工具栏再做透明度动画，避免 isHidden 动画把按钮宽度收成 0
         applyToolMode(.addWord)
+        refreshToolCapsuleVisibility()
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
             self.addWordStatusStack.alpha = 1
             self.layoutIfNeeded()
@@ -783,6 +805,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         containerLeadingNormal.isActive = true
 
         applyToolMode(.normal)
+        refreshToolCapsuleVisibility()
         UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut]) {
             self.addWordStatusStack.alpha = 0
             self.layoutIfNeeded()
@@ -1205,6 +1228,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         loneCodeLabel.isHidden = true
         collectionView.isHidden = false
         applyToolMode(.pickHanzi)
+        refreshToolCapsuleVisibility()
         refreshPickSelectionAppearance()
         if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
             layout.minimumLineSpacing = 0
@@ -1234,6 +1258,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         if resetTools {
             applyToolMode(.normal)
         }
+        refreshToolCapsuleVisibility()
         reloadCandidates(resetOffset: true)
         refreshCodeDisplay()
         refreshCandidatesAreaVisibility()
