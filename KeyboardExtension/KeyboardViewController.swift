@@ -421,14 +421,46 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         case .dismiss:
             dismissKeyboard()
         case .tab:
+            if sendCommandModifiedKey(0xff09) { break }
             textProxy.insertText("\t")
+        case .command:
+            keyboardView.toggleCommand()
         case .dictation, .noop:
             // 听写无公开 API；空键仅占位对齐系统布局
             break
         }
     }
 
+    // Command 闩住时把这一记交给 Rime，不上屏原字符。返回是否已作为修饰键处理
+    private func sendCommandModifiedKey(_ code: Int32) -> Bool {
+        guard keyboardView.isCommandLatched else { return false }
+        // librime 里 macOS Command 对应 Super
+        var mask: Int32 = 1 << 26
+        if keyboardView.isUppercaseChordActive {
+            mask |= 1
+        }
+        keyboardView.clearCommandLatch()
+        guard engineStarted else { return true }
+        _ = engine.processKey(code, modifiers: mask)
+        consumeCommit()
+        return true
+    }
+
     private func handleCharacter(_ text: String) {
+        if keyboardView.isCommandLatched {
+            guard let scalar = text.unicodeScalars.first else {
+                keyboardView.clearCommandLatch()
+                return
+            }
+            var code = Int32(scalar.value)
+            if (65...90).contains(code) { code += 32 }
+            if scalar.isASCII, code >= 32, code < 127 {
+                _ = sendCommandModifiedKey(code)
+            } else {
+                keyboardView.clearCommandLatch()
+            }
+            return
+        }
         if !punctSymbols.isEmpty {
             handleCharacterWhileChoosingPunctuation(text)
             return
@@ -714,6 +746,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleSpace() {
+        if sendCommandModifiedKey(0x20) { return }
         if !punctSymbols.isEmpty {
             commitPunctuation(punctSymbols[0])
             return
@@ -746,6 +779,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleReturn() {
+        if sendCommandModifiedKey(0xff0d) { return }
         if !punctSymbols.isEmpty {
             punctSymbols = []
             refreshCandidates()
@@ -761,6 +795,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func handleDelete() {
+        if sendCommandModifiedKey(0xff08) { return }
         if !punctSymbols.isEmpty {
             punctSymbols = []
             refreshCandidates()

@@ -17,6 +17,8 @@ enum KeyAction: Equatable {
     case dismiss
     /// Tab（iPad 展开布局）
     case tab
+    /// Command 修饰键（⌘），不直接上屏
+    case command
     /// 听写占位（扩展无系统听写 API，仅视觉对齐）
     case dictation
     /// 占位空键（数字/符号页左侧宽键）
@@ -57,6 +59,10 @@ struct KeySpec {
     /// 空格等角标（如中文「五」）
     let badgeTitle: String?
     let titleAnchor: KeyTitleAnchor
+    /// 上符下主字，贴近 iPad 13 寸系统键（数字行、标点）
+    let stacksGlyphs: Bool
+    /// 为 true 时不按左右侧自动改锚点
+    let locksTitleAnchor: Bool
 
     init(
         title: String,
@@ -71,7 +77,9 @@ struct KeySpec {
         titleWeight: UIFont.Weight = .regular,
         secondaryTitle: String? = nil,
         badgeTitle: String? = nil,
-        titleAnchor: KeyTitleAnchor = .center
+        titleAnchor: KeyTitleAnchor = .center,
+        stacksGlyphs: Bool = false,
+        locksTitleAnchor: Bool = false
     ) {
         self.title = title
         self.action = action
@@ -86,6 +94,8 @@ struct KeySpec {
         self.secondaryTitle = secondaryTitle
         self.badgeTitle = badgeTitle
         self.titleAnchor = titleAnchor
+        self.stacksGlyphs = stacksGlyphs
+        self.locksTitleAnchor = locksTitleAnchor
     }
 
     // 仅改标题锚点，其它字段保持不变
@@ -103,7 +113,9 @@ struct KeySpec {
             titleWeight: titleWeight,
             secondaryTitle: secondaryTitle,
             badgeTitle: badgeTitle,
-            titleAnchor: titleAnchor
+            titleAnchor: titleAnchor,
+            stacksGlyphs: stacksGlyphs,
+            locksTitleAnchor: locksTitleAnchor
         )
     }
 }

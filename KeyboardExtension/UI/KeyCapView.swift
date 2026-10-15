@@ -26,6 +26,7 @@ final class KeyCapView: UIControl {
     private var faceTrailing: NSLayoutConstraint!
     private var titleCenterX: NSLayoutConstraint!
     private var titleCenterY: NSLayoutConstraint!
+    private var flickTop: NSLayoutConstraint!
     private var titleLeading: NSLayoutConstraint!
     private var titleBottom: NSLayoutConstraint!
     private var titleTrailing: NSLayoutConstraint!
@@ -159,6 +160,7 @@ final class KeyCapView: UIControl {
         titleLeading.isActive = false
         titleBottom.isActive = false
         titleTrailing.isActive = false
+        flickTop = flickLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 3)
 
         iconCenterX = iconView.centerXAnchor.constraint(equalTo: faceView.centerXAnchor)
         iconCenterY = iconView.centerYAnchor.constraint(equalTo: faceView.centerYAnchor)
@@ -179,7 +181,7 @@ final class KeyCapView: UIControl {
             iconHeightConstraint,
             capsDotLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 2),
             capsDotLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -3),
-            flickLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 3),
+            flickTop,
             flickLabel.centerXAnchor.constraint(equalTo: faceView.centerXAnchor),
             badgeLabel.bottomAnchor.constraint(equalTo: faceView.bottomAnchor, constant: -4),
             badgeLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -8)
@@ -190,12 +192,15 @@ final class KeyCapView: UIControl {
         self.spec = spec
         // 特殊键（123 / 换行 / 中英 等）统一用较小字号，不按键宽判断
         let useSpecialTitleSize = spec.isSpecial
-        let size = useSpecialTitleSize ? widePointSize : letterPointSize
+        // 叠字时主键略小，给上符留出位置
+        let size = useSpecialTitleSize ? widePointSize : (spec.stacksGlyphs ? letterPointSize * 0.86 : letterPointSize)
         let weight: UIFont.Weight = useSpecialTitleSize ? .medium : spec.titleWeight
         titleLabel.font = .systemFont(ofSize: size, weight: weight)
-        // 次要字符随键面缩放
-        let flickSize = max(9, (letterPointSize * 0.48).rounded())
+        // 次要字符随键面缩放；叠字键上符更大，接近系统数字行
+        let flickScale: CGFloat = spec.stacksGlyphs ? 0.62 : 0.48
+        let flickSize = max(9, (letterPointSize * flickScale).rounded())
         flickLabel.font = .systemFont(ofSize: flickSize, weight: .regular)
+        flickTop.constant = spec.stacksGlyphs ? 2 : 3
         badgeLabel.font = .systemFont(ofSize: max(10, flickSize), weight: .regular)
 
         if let name = spec.systemImage {
@@ -236,6 +241,17 @@ final class KeyCapView: UIControl {
         capsDotLabel.isHidden = !spec.showsCornerDot
         applyTitleAnchor(spec.titleAnchor)
         refreshColors()
+        setNeedsLayout()
+    }
+
+    // 叠字键：主键下移，上符留在顶部。先改约束再布局，避免晚一帧
+    override func layoutSubviews() {
+        let faceHeight = bounds.height - faceInsets.top - faceInsets.bottom
+        let target: CGFloat = (spec.stacksGlyphs && faceHeight > 1) ? faceHeight * 0.16 : 0
+        if abs(titleCenterY.constant - target) > 0.5 {
+            titleCenterY.constant = target
+        }
+        super.layoutSubviews()
     }
 
     private func applyTitleAnchor(_ anchor: KeyTitleAnchor) {
@@ -298,13 +314,21 @@ final class KeyCapView: UIControl {
             flickLabel.alpha = 1
         }
         capsDotLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
-        flickLabel.textColor = theme.keyTitle.withAlphaComponent(0.45)
+        let flickAlpha: CGFloat = spec.stacksGlyphs ? 0.9 : 0.45
+        flickLabel.textColor = theme.keyTitle.withAlphaComponent(flickAlpha)
         badgeLabel.textColor = theme.keyTitle.withAlphaComponent(0.4)
         iconView.tintColor = spec.imageTint ?? theme.keyTitle
     }
 
     override var isHighlighted: Bool {
         didSet { refreshColors() }
+    }
+
+    // Command 等修饰键闩住时保持按下外观
+    func setLatched(_ latched: Bool) {
+        guard isSelected != latched else { return }
+        isSelected = latched
+        refreshColors()
     }
 
     // MARK: - 回删
