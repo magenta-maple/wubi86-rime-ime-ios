@@ -1,4 +1,5 @@
 ## v1.1.0 `2026-10-22`
+- 候选居中只在 iPad / 折叠屏展开这类大宽屏启用，手机上保持左对齐
 - 云端同步默认地址改为 `https://kylebing.cn/wubi/portal/`，与新的接口前缀一致
 - 文档站占用 `https://kylebing.cn/wubi/`，账号注册入口与隐私说明改为 `https://kylebing.cn/wubi/manager`
 

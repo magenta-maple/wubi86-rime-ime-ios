@@ -1190,6 +1190,12 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
 
+        // 手机等窄屏不居中，只有 iPad / 折叠屏展开这类大宽屏才居中
+        guard Self.prefersCenteredCandidates(width: available) else {
+            applyCandidateContentInset(0)
+            return
+        }
+
         let displayed = barDisplayedCandidates
         let spacing: CGFloat = 4
         var total: CGFloat = 0
@@ -1202,6 +1208,18 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             ? max(0, (available - total) / 2)
             : 0
         applyCandidateContentInset(inset)
+    }
+
+    // 大宽屏判定：iPad 一律算；折叠屏（Duo 这类）要展开后短边明显大于直板手机
+    // 传入选区宽度，浮动键盘、分屏变窄时仍按左对齐处理
+    private static func prefersCenteredCandidates(width: CGFloat) -> Bool {
+        let screen = UIScreen.main.bounds
+        let shortSide = min(screen.width, screen.height)
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        // 直板手机短边最大约 440pt；折叠屏合上时也是手机宽度，不居中
+        guard isPad || shortSide >= 480 else { return false }
+        // 窄键盘（浮动、分屏）即使大屏也不居中
+        return width >= max(480, shortSide * 0.55)
     }
 
     private func applyCandidateContentInset(_ leading: CGFloat) {
