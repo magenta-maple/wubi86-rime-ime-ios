@@ -51,7 +51,7 @@ struct WubiCloudUserInfo: Codable, Equatable {
 }
 
 enum WubiCloudConfig {
-    static let defaultBaseURL = "https://kylebing.cn/wubi/"
+    static let defaultBaseURL = "https://kylebing.cn/wubi/portal/"
     /// 与桌面端默认同步文件名一致
     static let syncDictFileName = "wubi86_jidian_user.dict.yaml"
     /// 线上扩展词库镜像文件（只拉取，不双向同步）

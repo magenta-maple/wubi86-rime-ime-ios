@@ -20,7 +20,7 @@ struct CloudSyncSettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField("https://kylebing.cn/wubi/", text: $baseURL)
+                TextField("https://kylebing.cn/wubi/portal/", text: $baseURL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -29,7 +29,7 @@ struct CloudSyncSettingsView: View {
             } header: {
                 Text("请求地址")
             } footer: {
-                Text("五笔独立服务，默认 https://kylebing.cn/wubi/")
+                Text("五笔独立服务，默认 https://kylebing.cn/wubi/portal/")
             }
 
             if let user = account, user.isLoggedIn {
@@ -130,7 +130,7 @@ struct CloudSyncSettingsView: View {
                 } header: {
                     Text("登录")
                 } footer: {
-                    Text("portal-go JWT 鉴权。若曾用旧版登录，请重新登录一次。账号：https://kylebing.cn/diary")
+                    Text("portal-go JWT 鉴权。若曾用旧版登录，请重新登录一次。账号：https://kylebing.cn/wubi/manager")
                 }
             }
 
