@@ -36,6 +36,20 @@ https://kylebing.cn/wubi/portal/
 注册地址是 `https://kylebing.cn/wubi/manager/#/register`（管理后台 `/wubi/manager/`）。
 iOS 端可以用 App HMAC 免邀请注册，注册后按邮件完成验证再登录。
 
+## 支持页与隐私页
+
+`web/` 是 App Store 用的支持页与隐私政策，线上地址是
+`https://kylebing.cn/apple-app/wubi86-ios-ime/`。
+
+页面里的 Logo、favicon、apple-touch-icon 都由 App 内的图标资源生成，不要手改：
+
+```bash
+./scripts/publish-web.sh              # 生成图片并部署到线上
+./scripts/publish-web.sh --no-deploy  # 只生成到 web/assets/
+```
+
+替换 `AppLogo.imageset` 或 `AppIcon.appiconset` 后重跑脚本即可。
+
 ## 版本
 
 版本号写在 `App/Info.plist` 和 `KeyboardExtension/Info.plist`（`CFBundleShortVersionString` / `CFBundleVersion`），
