@@ -51,7 +51,7 @@ struct WubiCloudUserInfo: Codable, Equatable {
 }
 
 enum WubiCloudConfig {
-    static let defaultBaseURL = "https://kylebing.cn/portal/"
+    static let defaultBaseURL = "https://kylebing.cn/wubi/"
     /// 与桌面端默认同步文件名一致
     static let syncDictFileName = "wubi86_jidian_user.dict.yaml"
     /// 线上扩展词库镜像文件（只拉取，不双向同步）
@@ -97,6 +97,10 @@ enum WubiCloudConfig {
         // 服务器已强制 https
         if base.hasPrefix("http://kylebing.cn/") {
             base = "https://" + base.dropFirst("http://".count)
+        }
+        // 旧版默认指向 portal-go，五笔服务拆分后自动换到独立地址
+        if base == "https://kylebing.cn/portal/" || base == "https://kylebing.cn/portal" {
+            base = defaultBaseURL
         }
         if !base.hasSuffix("/") { base += "/" }
         return base

@@ -20,7 +20,7 @@ struct CloudSyncSettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField("https://kylebing.cn/portal/", text: $baseURL)
+                TextField("https://kylebing.cn/wubi/", text: $baseURL)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
@@ -29,7 +29,7 @@ struct CloudSyncSettingsView: View {
             } header: {
                 Text("请求地址")
             } footer: {
-                Text("与码表助手相同的 portal API，默认 https://kylebing.cn/portal/")
+                Text("五笔独立服务，默认 https://kylebing.cn/wubi/")
             }
 
             if let user = account, user.isLoggedIn {
