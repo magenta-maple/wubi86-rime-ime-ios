@@ -1,4 +1,4 @@
-# wubi86-rime-ios-ime 实施计划（无 Lua、仿系统键盘）
+# wubi86-rime-ime-ios 实施计划（无 Lua、仿系统键盘）
 
 ## 0. 目标与硬约束
 
@@ -80,7 +80,7 @@
 ## 2. 代码结构建议
 
 ```text
-wubi86-rime-ios-ime/
+wubi86-rime-ime-ios/
 ├─ App/                         # 容器 App：设置、词库管理、部署
 ├─ KeyboardExtension/
 │  ├─ KeyboardViewController.swift

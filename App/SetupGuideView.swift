@@ -483,12 +483,29 @@ private struct LookAndFeelSettingsView: View {
     }
 }
 
-/// 输入页：符号键盘行为 + 标点改键（同页展开，不再套一层）
+/// 输入页：五笔打码、符号键盘行为 + 标点改键（同页展开，不再套一层）
 private struct InputBehaviorSettingsView: View {
     @State private var closeSymbolPage = KeyboardPrefs.closesSymbolPageAfterInput
+    @State private var clearEmptyCode = KeyboardPrefs.clearEmptyCode
+    @State private var enterClearsCode = KeyboardPrefs.enterClearsCode
 
     var body: some View {
         List {
+            Section {
+                Toggle("空码清空", isOn: $clearEmptyCode)
+                    .onChange(of: clearEmptyCode) { value in
+                        KeyboardPrefs.clearEmptyCode = value
+                    }
+                Toggle("回车清码", isOn: $enterClearsCode)
+                    .onChange(of: enterClearsCode) { value in
+                        KeyboardPrefs.enterClearsCode = value
+                    }
+            } header: {
+                Text("五笔打码")
+            } footer: {
+                Text("空码清空：打满四码仍无候选时自动清空编码。回车清码：编码中按回车只清空编码，不上屏字母。设置立即生效；z 开头的拼音反查和 date / time 等预置编码不受影响。")
+            }
+
             Section {
                 Toggle("点数字或标点后关闭符号键盘", isOn: $closeSymbolPage)
                     .onChange(of: closeSymbolPage) { value in

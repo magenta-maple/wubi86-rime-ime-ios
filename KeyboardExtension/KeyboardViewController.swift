@@ -294,6 +294,28 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         noteTailAppend(text)
     }
 
+    // 空码清空：四码打完仍没有候选时清空编码
+    private func applyEmptyCodeClear() {
+        guard KeyboardPrefs.clearEmptyCode else { return }
+        guard engineStarted, let snap = engine.peekSnapshot(), snap.isComposing else { return }
+        let preedit = snap.preedit ?? ""
+        guard Self.isFullFourCode(code(for: preedit)), snap.candidates.isEmpty else { return }
+        guard DateTimeCandidates.candidates(for: preedit) == nil else { return }
+        engine.clearComposition()
+    }
+
+    // 当前实际输入的编码
+    private func code(for preedit: String) -> String {
+        let typed = engine.rawInput()
+        return typed.isEmpty ? preedit : typed
+    }
+
+    // 恰好四码字母且不以 z 开头（z 是反查前缀）
+    private static func isFullFourCode(_ code: String) -> Bool {
+        guard code.count == 4, code.first?.lowercased() != "z" else { return false }
+        return code.allSatisfy { $0.isASCII && $0.isLetter }
+    }
+
     /// 上屏：造词模式写入词条缓冲区，否则写入宿主
     private func consumeCommit() {
         if let text = engine.commitText(), !text.isEmpty {
@@ -543,6 +565,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
         if scalar.isASCII, code >= 32, code < 127 {
             _ = engine.processKey(code, modifiers: 0)
+            applyEmptyCodeClear()
             consumeCommit()
             if onNumOrSym {
                 scheduleReturnToLetters()
@@ -783,6 +806,13 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if !punctSymbols.isEmpty {
             punctSymbols = []
             refreshCandidates()
+        }
+        // 回车清码：编码中按回车只清掉编码，不上屏字母
+        if KeyboardPrefs.enterClearsCode,
+           engineStarted, engine.peekSnapshot()?.isComposing == true {
+            engine.clearComposition()
+            refreshCandidates()
+            return
         }
         if engineStarted, let snap = engine.snapshot(), snap.isComposing {
             commitRawPreedit()

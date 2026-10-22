@@ -15,6 +15,8 @@ enum KeyboardPrefs {
     private static let accentHexKey = "keyboard.accent.hex"
     private static let dismissSymbolPageKey = "keyboard.symbolPage.dismissAfterInput"
     private static let candidateRankStepKey = "keyboard.candidateRank.step"
+    private static let clearEmptyCodeKey = "keyboard.emptyCode.clear"
+    private static let enterClearsCodeKey = "keyboard.enter.clearsCode"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -112,6 +114,24 @@ enum KeyboardPrefs {
     static var candidateRankStep: Int {
         get { defaults.integer(forKey: candidateRankStepKey) == 10 ? 10 : 5 }
         set { defaults.set(newValue == 10 ? 10 : 5, forKey: candidateRankStepKey) }
+    }
+
+    /// 空码清空：打满四码仍没有候选时清空编码。默认关，与方案里的 auto_clear 注释状态一致
+    static var clearEmptyCode: Bool {
+        get {
+            if defaults.object(forKey: clearEmptyCodeKey) == nil { return false }
+            return defaults.bool(forKey: clearEmptyCodeKey)
+        }
+        set { defaults.set(newValue, forKey: clearEmptyCodeKey) }
+    }
+
+    /// 回车清码：编码中按回车只清空编码，不把编码字母上屏。默认关，与 Rime 的默认回车行为一致
+    static var enterClearsCode: Bool {
+        get {
+            if defaults.object(forKey: enterClearsCodeKey) == nil { return false }
+            return defaults.bool(forKey: enterClearsCodeKey)
+        }
+        set { defaults.set(newValue, forKey: enterClearsCodeKey) }
     }
 
     /// 按键按下三角颜色（6 位 RGB hex，无 #）

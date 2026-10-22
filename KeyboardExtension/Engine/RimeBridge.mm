@@ -16,6 +16,7 @@
 @property (nonatomic, assign) RimeSessionId lookupSessionId;
 @property (nonatomic, assign) RimeApi *api;
 @property (nonatomic, copy) NSString *userDataDir;
+- (RimeContextSnapshot *)contextTakingCommit:(BOOL)takeCommit;
 @end
 
 @implementation RimeBridge
@@ -246,13 +247,28 @@
 }
 
 - (RimeContextSnapshot *)currentContext {
+    return [self contextTakingCommit:YES];
+}
+
+// 不取 commit，只读编码和候选
+- (RimeContextSnapshot *)currentContextPeeking {
+    return [self contextTakingCommit:NO];
+}
+
+- (NSString *)rawInput {
+    if (!_started || !_sessionId || !_api->get_input) { return nil; }
+    const char *input = _api->get_input(_sessionId);
+    return input ? [NSString stringWithUTF8String:input] : nil;
+}
+
+- (RimeContextSnapshot *)contextTakingCommit:(BOOL)takeCommit {
     if (!_started || !_sessionId) { return nil; }
 
     RimeContextSnapshot *snap = [RimeContextSnapshot new];
     snap.candidates = @[];
 
     RIME_STRUCT(RimeCommit, commit);
-    if (_api->get_commit(_sessionId, &commit)) {
+    if (takeCommit && _api->get_commit(_sessionId, &commit)) {
         if (commit.text) {
             snap.commitText = [NSString stringWithUTF8String:commit.text];
         }
