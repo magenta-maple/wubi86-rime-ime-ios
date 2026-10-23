@@ -23,11 +23,13 @@ private final class CandidateBarCell: UICollectionViewCell {
     static let reuseId = "CandidateBarCell"
     static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
     static let codeFont = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
+    static let commentFont = UIFont.systemFont(ofSize: 11, weight: .regular)
     static let horizontalPadding: CGFloat = 10
     /// 调试：画出整格热区（装真机看完后关掉）
     static var showHitAreaDebug = false
 
     private let textLabel = UILabel()
+    private let commentLabel = UILabel()
     private let codeLabel = UILabel()
     private let codeHitButton = UIButton(type: .custom)
     private let hitAreaDebugView = UIView()
@@ -75,6 +77,15 @@ private final class CandidateBarCell: UICollectionViewCell {
         textLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(textLabel)
 
+        commentLabel.font = Self.commentFont
+        commentLabel.textAlignment = .left
+        commentLabel.isHidden = true
+        commentLabel.lineBreakMode = .byClipping
+        commentLabel.setContentHuggingPriority(.required, for: .horizontal)
+        commentLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        commentLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(commentLabel)
+
         // 编码：同样最小包裹，相对词条左对齐、贴在文字上方
         codeLabel.font = Self.codeFont
         codeLabel.textAlignment = .left
@@ -107,7 +118,9 @@ private final class CandidateBarCell: UICollectionViewCell {
                 equalTo: contentView.centerYAnchor,
                 constant: candidateBarContentShift
             ),
-            textLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -4),
+            commentLabel.leadingAnchor.constraint(equalTo: textLabel.trailingAnchor, constant: 4),
+            commentLabel.centerYAnchor.constraint(equalTo: textLabel.centerYAnchor),
+            commentLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -4),
 
             // 编码在文字对齐基础上再定位：左缘对齐词条，底边贴词条顶
             codeLabel.leadingAnchor.constraint(equalTo: textLabel.leadingAnchor),
@@ -151,9 +164,13 @@ private final class CandidateBarCell: UICollectionViewCell {
         return self
     }
 
-    static func preferredWidth(for text: String) -> CGFloat {
+    static func preferredWidth(for text: String, comment: String? = nil) -> CGFloat {
         let textWidth = (text as NSString).size(withAttributes: [.font: candidateFont]).width
-        return ceil(textWidth) + horizontalPadding * 2
+        var pairWidth = textWidth
+        if KeyboardPrefs.showCommentInPanel, let comment, !comment.isEmpty {
+            pairWidth += 4 + (comment as NSString).size(withAttributes: [.font: commentFont]).width
+        }
+        return ceil(pairWidth) + horizontalPadding * 2
     }
 
     /// 编码最大宽度：不超过词条文字宽度，避免画出首个候选格
@@ -163,6 +180,7 @@ private final class CandidateBarCell: UICollectionViewCell {
 
     func configure(
         text: String,
+        comment: String?,
         preeditCode: String?,
         theme: KeyboardTheme,
         index: Int,
@@ -178,6 +196,11 @@ private final class CandidateBarCell: UICollectionViewCell {
         textLabel.textColor = theme.keyTitle
         codeLabel.textColor = theme.keyTitle.withAlphaComponent(0.5)
         setPickCentered(centered)
+
+        let showComment = KeyboardPrefs.showCommentInPanel && !(comment ?? "").isEmpty && !centered
+        commentLabel.text = showComment ? comment : nil
+        commentLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
+        commentLabel.isHidden = !showComment
 
         let show = !(preeditCode ?? "").isEmpty
         codeLabel.text = preeditCode
@@ -278,6 +301,8 @@ private final class CandidateBarCell: UICollectionViewCell {
         codeLabel.text = nil
         codeLabel.isHidden = true
         codeHitButton.isHidden = true
+        commentLabel.text = nil
+        commentLabel.isHidden = true
         textLabel.textColor = theme.keyTitle
         applyHighlight(false)
     }
@@ -334,6 +359,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
 
     private var theme = KeyboardTheme.current(style: .light)
     private var lastCandidates: [String] = []
+    private var lastComments: [String] = []
     private var lastPreedit = ""
     private var displayedPreeditCode: String?
     private var isExpanded = false
@@ -351,6 +377,8 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private var recentHanziAvailable = false
     /// 当前这组候选可以拖动排序时才露出「排序」
     private var rankAvailable = false
+    /// 滑选字池（全部最近字）；栏上只显示能排满的后缀
+    private var allRecentPickChars: [String] = []
     private var recentPickChars: [String] = []
     /// 滑选顺序；组词时按从左到右排
     private var pickedIndices: [Int] = []
@@ -359,10 +387,11 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private var lastDragIndex: Int?
     private var pickDragMoved = false
     private var pickItemWidth: CGFloat = 36
-    private var pickNeedsInitialScroll = false
     private var pickGesture: UILongPressGestureRecognizer!
     private var pickEdgeDelta: CGFloat = 0
     private var pickEdgeTimer: Timer?
+    /// 避免 layoutSubviews 每帧 invalidate，减少打字时布局抖动
+    private var lastLaidOutCandidateSize: CGSize = .zero
 
     private var containerLeadingNormal: NSLayoutConstraint!
     private var containerLeadingAddWord: NSLayoutConstraint!
@@ -660,16 +689,19 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         // 候选列表后加入，滑选时字可能画到按钮上，每帧把工具栏抬到最前
         bringSubviewToFront(toolCapsule)
         bringSubviewToFront(separator)
-        let available = candidatesContainer.bounds.width
-        guard available > 1 else { return }
-        // 高度变化时刷新 cell 尺寸，保证撑满候选区
+        let size = candidatesContainer.bounds.size
+        guard size.width > 1 else { return }
+        let sizeChanged = abs(size.width - lastLaidOutCandidateSize.width) > 0.5
+            || abs(size.height - lastLaidOutCandidateSize.height) > 0.5
+        guard sizeChanged else { return }
+        lastLaidOutCandidateSize = size
+        // 尺寸变化时刷新 cell，保证撑满候选区
         if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
             layout.invalidateLayout()
         }
         refreshFittingCount()
         updateCandidatesCentering()
-        updatePickItemWidth()
-        scrollPickToNewestIfNeeded()
+        refreshPickLayout()
         if lastCandidates.isEmpty, !lastPreedit.isEmpty, !loneCodeLabel.isHidden {
             refreshCodeDisplay()
         }
@@ -1026,15 +1058,17 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         refreshAddButtonAvailability()
     }
 
-    func update(preedit: String, candidates: [String]) {
+    func update(preedit: String, candidates: [String], comments: [String] = []) {
         let preeditChanged = preedit != lastPreedit
         let candidatesChanged = candidates != lastCandidates
-        guard preeditChanged || candidatesChanged || isAddWordMode else {
+        let commentsChanged = comments != lastComments
+        guard preeditChanged || candidatesChanged || commentsChanged || isAddWordMode else {
             refreshAddButtonAvailability()
             return
         }
         lastPreedit = preedit
         lastCandidates = candidates
+        lastComments = comments
         // 滑选界面自己画最近汉字，不让编码候选盖掉
         if isPickingRecentHanzi {
             refreshAddButtonAvailability()
@@ -1052,10 +1086,10 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
                 // 先算好首格编码，再刷新列表，避免闪一下无编码
                 updateDisplayedPreeditCode()
             }
-            if candidatesChanged {
+            if candidatesChanged || commentsChanged {
                 reloadCandidates(resetOffset: true)
             }
-            if candidatesChanged || preeditChanged {
+            if candidatesChanged || commentsChanged || preeditChanged {
                 refreshCodeDisplay()
             }
             refreshCandidatesAreaVisibility()
@@ -1091,7 +1125,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         }
         let available = candidatesContainer.bounds.width
         if isExpanded, available > 1 {
-            return Self.fittingCandidates(lastCandidates, inWidth: available)
+            return Self.fittingCandidates(lastCandidates, comments: lastComments, inWidth: available)
         }
         return lastCandidates
     }
@@ -1166,7 +1200,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
             applyCandidateContentInset(0)
             return
         }
-        let fittingCount = Self.fittingCandidates(lastCandidates, inWidth: available).count
+        let fittingCount = Self.fittingCandidates(lastCandidates, comments: lastComments, inWidth: available).count
         let displayedCount = barDisplayedCandidates.count
         let needsReload = isExpanded && collectionView.numberOfSections > 0
             && collectionView.numberOfItems(inSection: 0) != displayedCount
@@ -1200,7 +1234,8 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         let spacing: CGFloat = 4
         var total: CGFloat = 0
         for (index, text) in displayed.enumerated() {
-            let chip = CandidateBarCell.preferredWidth(for: text)
+            let comment = index < lastComments.count ? lastComments[index] : nil
+            let chip = CandidateBarCell.preferredWidth(for: text, comment: comment)
             total += index == 0 ? chip : spacing + chip
         }
 
@@ -1243,12 +1278,13 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         expandButton.alpha = enabled ? 1 : 0.35
     }
 
-    private static func fittingCandidates(_ candidates: [String], inWidth width: CGFloat) -> [String] {
+    private static func fittingCandidates(_ candidates: [String], comments: [String], inWidth width: CGFloat) -> [String] {
         var used: CGFloat = 0
         var result: [String] = []
         let spacing: CGFloat = 4
-        for text in candidates {
-            let chipWidth = CandidateBarCell.preferredWidth(for: text)
+        for (index, text) in candidates.enumerated() {
+            let comment = index < comments.count ? comments[index] : nil
+            let chipWidth = CandidateBarCell.preferredWidth(for: text, comment: comment)
             let extra = result.isEmpty ? chipWidth : spacing + chipWidth
             if used + extra > width { break }
             used += extra
@@ -1278,17 +1314,17 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         }
     }
 
-    // 进入滑选：把最近汉字铺到候选上，右侧只留「完成选字」
+    // 进入滑选：按宽度铺最近汉字，右侧只留「完成选字」
     func beginPickingRecentHanzi(_ characters: [String]) {
-        let chars = Array(characters.suffix(10)).filter { !$0.isEmpty }
+        let chars = characters.filter { !$0.isEmpty }
         guard !chars.isEmpty else { return }
         isPickingRecentHanzi = true
+        allRecentPickChars = chars
         recentPickChars = chars
         pickedIndices = []
         pickAnchorIndex = nil
         lastDragIndex = nil
         pickDragMoved = false
-        pickNeedsInitialScroll = false
         displayedPreeditCode = nil
         candidatesContainer.isHidden = false
         englishHintLabel.isHidden = true
@@ -1296,28 +1332,27 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         collectionView.isHidden = false
         applyToolMode(.pickHanzi)
         refreshToolCapsuleVisibility()
-        refreshPickSelectionAppearance()
         if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
             layout.minimumLineSpacing = 0
         }
         setNeedsLayout()
         layoutIfNeeded()
-        updatePickItemWidth()
-        reloadCandidates(resetOffset: false)
-        pickNeedsInitialScroll = true
-        scrollPickToNewestIfNeeded()
+        refreshPickLayout()
+        // 宽度未就绪时 refreshPickLayout 可能早退，这里保证至少刷一次字池
+        reloadCandidates(resetOffset: true)
+        refreshPickSelectionAppearance()
     }
 
     // 退出滑选。resetTools 为 false 时留给紧接着的普通造词界面切换工具栏
     func endPickingRecentHanzi(resetTools: Bool = true) {
         guard isPickingRecentHanzi else { return }
         isPickingRecentHanzi = false
+        allRecentPickChars = []
         recentPickChars = []
         pickedIndices = []
         pickAnchorIndex = nil
         lastDragIndex = nil
         pickDragMoved = false
-        pickNeedsInitialScroll = false
         stopPickEdgeScroll()
         if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
             layout.minimumLineSpacing = 4
@@ -1350,30 +1385,52 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         }.joined()
     }
 
-    // 尽量一屏放下最近的字；太窄时保持可辨宽度，靠边再滚
-    private func updatePickItemWidth() {
-        guard isPickingRecentHanzi, !recentPickChars.isEmpty else { return }
+    // 按候选区宽度取最近若干字：单字不低于自然宽，字够用时均分排满、不横滚
+    private func refreshPickLayout() {
+        guard isPickingRecentHanzi, !allRecentPickChars.isEmpty else { return }
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
-        let count = CGFloat(recentPickChars.count)
-        let fit = available / count
+
         let natural = CandidateBarCell.preferredWidth(for: "字")
-        // 26pt 以上就能看清单字；能放下就均分铺满，省掉横滑
-        let resolved: CGFloat = fit >= 26 ? min(natural, floor(fit)) : natural
-        guard abs(pickItemWidth - resolved) > 0.5 else { return }
-        pickItemWidth = resolved
+        let maxFit = max(1, Int(floor(available / natural)))
+        let visible = Array(allRecentPickChars.suffix(maxFit))
+        let count = max(visible.count, 1)
+        // 字够铺满：均分；不够：自然宽，右侧留白
+        let resolved = visible.count >= maxFit
+            ? floor(available / CGFloat(count))
+            : natural
+
+        let oldCount = recentPickChars.count
+        let charsChanged = recentPickChars != visible
+        let widthChanged = abs(pickItemWidth - resolved) > 0.5
+        guard charsChanged || widthChanged else { return }
+
+        if charsChanged {
+            remapPickedIndices(fromOldCount: oldCount, toNewCount: visible.count)
+            recentPickChars = visible
+        }
+        if widthChanged {
+            pickItemWidth = resolved
+        }
         collectionView.collectionViewLayout.invalidateLayout()
+        if charsChanged {
+            reloadCandidates(resetOffset: true)
+        }
+        collectionView.setContentOffset(.zero, animated: false)
+        refreshPickSelectionAppearance()
     }
 
-    // 刚进入时把最近的字露在右侧；内容尺寸未就绪就等下一帧
-    private func scrollPickToNewestIfNeeded() {
-        guard pickNeedsInitialScroll, isPickingRecentHanzi, collectionView.bounds.width > 1 else { return }
-        collectionView.layoutIfNeeded()
-        guard collectionView.contentSize.width > 1 else { return }
-        pickNeedsInitialScroll = false
-        let maxOffset = collectionView.contentSize.width - collectionView.bounds.width
-        let x = maxOffset > 1 ? maxOffset : 0
-        collectionView.setContentOffset(CGPoint(x: x, y: 0), animated: false)
+    // recentPickChars 始终是字池后缀，宽度变化时把已选下标映射过去
+    private func remapPickedIndices(fromOldCount oldCount: Int, toNewCount newCount: Int) {
+        guard !pickedIndices.isEmpty, oldCount > 0 else { return }
+        let pool = allRecentPickChars.count
+        let oldStart = pool - oldCount
+        let newStart = pool - newCount
+        pickedIndices = pickedIndices.compactMap { oldIndex in
+            let absolute = oldStart + oldIndex
+            let newIndex = absolute - newStart
+            return (newIndex >= 0 && newIndex < newCount) ? newIndex : nil
+        }
     }
 
     private func refreshPickSelectionAppearance() {
@@ -1551,8 +1608,10 @@ extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegate
         let text = items[indexPath.item]
         let picking = isPickingRecentHanzi
         let code = (!picking && indexPath.item == 0) ? displayedPreeditCode : nil
+        let comment = indexPath.item < lastComments.count ? lastComments[indexPath.item] : ""
         cell.configure(
             text: text,
+            comment: comment,
             preeditCode: code,
             theme: theme,
             index: indexPath.item,
@@ -1580,9 +1639,10 @@ extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegate
         sizeForItemAt indexPath: IndexPath
     ) -> CGSize {
         let text = barDisplayedCandidates[indexPath.item]
+        let comment = indexPath.item < lastComments.count ? lastComments[indexPath.item] : nil
         // 高度必须等于候选区全高，整格都是点击热区
         let height = max(collectionView.bounds.height, 52)
-        let width = isPickingRecentHanzi ? pickItemWidth : CandidateBarCell.preferredWidth(for: text)
+        let width = isPickingRecentHanzi ? pickItemWidth : CandidateBarCell.preferredWidth(for: text, comment: comment)
         return CGSize(width: width, height: height)
     }
 }

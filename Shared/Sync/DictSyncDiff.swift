@@ -1,7 +1,6 @@
 import Foundation
 
-/// 对比本地与线上词库差异（对齐码表助手 DictSyncDiff.js）
-/// 同一条按词 + 编码认。权重不参与认词，只用来判断这条是否一致。
+/// 对比本地与线上用户词库。同一条看分组 + 词 + 编码，权重和备注用来判断是否一致。
 enum DictSyncDiff {
     struct WordItem: Identifiable, Equatable {
         var id: String { key }
@@ -9,7 +8,18 @@ enum DictSyncDiff {
         let word: String
         let code: String
         let priority: String
+        let note: String
         let groupName: String
+
+        var brief: String { "\(word)  \(code)" }
+
+        var detail: String {
+            var parts: [String] = []
+            if !priority.isEmpty { parts.append("权重 \(priority)") }
+            if !note.isEmpty { parts.append("备注 \(note)") }
+            if !groupName.isEmpty { parts.append(groupName) }
+            return parts.isEmpty ? "无权重、备注" : parts.joined(separator: "  ")
+        }
     }
 
     struct ChangedPair: Identifiable, Equatable {
@@ -31,21 +41,16 @@ enum DictSyncDiff {
             hasRemote && onlyLocal.isEmpty && onlyRemote.isEmpty && changed.isEmpty
         }
 
-        /// 差异条数（仅本地 + 仅云端 + 内容不同）
         var divergentCount: Int {
             onlyLocal.count + onlyRemote.count + changed.count
         }
 
-        /// 差异巨大：一侧近空另一侧很多，或分歧占比过高。此时应让用户手动选同步方向。
         var isLargeDivergence: Bool {
             guard !isIdentical else { return false }
-            // 本地空 / 近空，云端已有不少词
             if localCount == 0 && remoteCount >= 5 { return true }
             if localCount <= 2 && remoteCount >= 20 { return true }
-            // 云端空 / 近空，本地已有不少词（覆盖云端或拉空本地都危险）
             if hasRemote && remoteCount == 0 && localCount >= 5 { return true }
             if hasRemote && remoteCount <= 2 && localCount >= 20 { return true }
-            // 绝对分歧条数或相对占比过高
             if divergentCount >= 30 { return true }
             let total = max(localCount, remoteCount, 1)
             if divergentCount >= 10 && Double(divergentCount) / Double(total) >= 0.5 {
@@ -54,7 +59,6 @@ enum DictSyncDiff {
             return false
         }
 
-        /// 给用户看的简短风险说明
         var largeDivergenceHint: String {
             if localCount == 0 && remoteCount > 0 {
                 return "本地词库为空，云端有 \(remoteCount) 条。若选「本地 → 云」会清空云端。"
@@ -75,14 +79,14 @@ enum DictSyncDiff {
     static func flatten(_ document: UserDictDocument) -> [WordItem] {
         var list: [WordItem] = []
         for group in document.groups {
-            let groupName = group.name
             for entry in group.entries {
                 list.append(WordItem(
-                    key: "\(entry.text)\t\(entry.code)",
+                    key: identityKey(group: group.name, text: entry.text, code: entry.code),
                     word: entry.text,
                     code: entry.code,
                     priority: priorityText(entry.weight),
-                    groupName: groupName
+                    note: entry.note,
+                    groupName: group.name
                 ))
             }
         }
@@ -108,7 +112,7 @@ enum DictSyncDiff {
                 onlyLocal.append(localItem)
                 continue
             }
-            if localItem.priority == remoteItem.priority {
+            if localItem.priority == remoteItem.priority && localItem.note == remoteItem.note {
                 sameCount += 1
             } else {
                 changed.append(ChangedPair(local: localItem, remote: remoteItem))
@@ -118,7 +122,6 @@ enum DictSyncDiff {
             onlyRemote.append(remoteItem)
         }
 
-        // 稳定排序便于展示
         onlyLocal.sort { $0.key < $1.key }
         onlyRemote.sort { $0.key < $1.key }
         changed.sort { $0.local.key < $1.local.key }
@@ -134,24 +137,23 @@ enum DictSyncDiff {
         )
     }
 
-    /// 增量合并：把云端独有词条并入本地（对齐 syncDictWords）
     static func mergeRemoteIntoLocal(_ local: UserDictDocument, remote: UserDictDocument) -> (document: UserDictDocument, added: Int) {
         var result = local
         var added = 0
 
         if result.isGroupMode || remote.isGroupMode || result.shouldPreserveGroupHeaders {
-            // 分组合并
             var groupIndexByName: [String: Int] = [:]
             for (i, g) in result.groups.enumerated() {
                 groupIndexByName[g.name] = i
             }
             for remoteGroup in remote.groups {
                 if let idx = groupIndexByName[remoteGroup.name] {
-                    var existingKeys = Set(result.groups[idx].entries.map { "\($0.text)\t\($0.code)" })
+                    var existingKeys = Set(result.groups[idx].entries.map {
+                        identityKey(group: result.groups[idx].name, text: $0.text, code: $0.code)
+                    })
                     for entry in remoteGroup.entries {
-                        let key = "\(entry.text)\t\(entry.code)"
-                        // 同词同码已是同一条。权重不同只在对比里记为不一致，不另加一条。
-                        if existingKeys.contains(key) { continue }
+                        let key = identityKey(group: remoteGroup.name, text: entry.text, code: entry.code)
+                        guard !existingKeys.contains(key) else { continue }
                         result.groups[idx].entries.append(entry)
                         existingKeys.insert(key)
                         added += 1
@@ -166,15 +168,15 @@ enum DictSyncDiff {
                 result.isGroupMode = true
             }
         } else {
-            // 扁平合并
-            var existingKeys = Set(result.allEntries.map { "\($0.text)\t\($0.code)" })
+            var existingKeys = Set(result.allEntries.map {
+                identityKey(group: "", text: $0.text, code: $0.code)
+            })
             if result.groups.isEmpty {
                 result.groups = [UserDictGroup(name: "", entries: [])]
             }
             for entry in remote.allEntries {
-                let key = "\(entry.text)\t\(entry.code)"
-                // 同词同码已是同一条。权重不同只在对比里记为不一致，不另加一条。
-                if existingKeys.contains(key) { continue }
+                let key = identityKey(group: "", text: entry.text, code: entry.code)
+                guard !existingKeys.contains(key) else { continue }
                 result.groups[0].entries.append(entry)
                 existingKeys.insert(key)
                 added += 1
@@ -183,7 +185,6 @@ enum DictSyncDiff {
         return (result, added)
     }
 
-    /// 对照上次同步快照做三方合并。nextBase 只推进双方已经一致的词条。
     struct ThreeWayMerge: Equatable {
         var merged: UserDictDocument
         var nextBase: UserDictDocument
@@ -195,9 +196,9 @@ enum DictSyncDiff {
     }
 
     static func threeWayMerge(base: UserDictDocument?, local: UserDictDocument, remote: UserDictDocument) -> ThreeWayMerge {
-        let baseMap = base.map(syncIndex) ?? [:]
-        let localMap = syncIndex(local)
-        let remoteMap = syncIndex(remote)
+        let baseMap = base.map(indexMap) ?? [:]
+        let localMap = indexMap(local)
+        let remoteMap = indexMap(remote)
         let keys = Set(baseMap.keys).union(localMap.keys).union(remoteMap.keys)
 
         var chosen: [String: WordItem] = [:]
@@ -223,7 +224,6 @@ enum DictSyncDiff {
             case .conflict(let item):
                 conflicts.append(item)
                 conflictKeys.insert(key)
-                // 冲突时文件里先留本地版本，避免未上传就把云端改掉。
                 if let localItem = localMap[key] {
                     chosen[key] = localItem
                 }
@@ -231,7 +231,7 @@ enum DictSyncDiff {
         }
 
         let merged = document(from: chosen, template: local)
-        let mergedMap = syncIndex(merged)
+        let mergedMap = indexMap(merged)
         var baseNext: [String: WordItem] = [:]
         if conflictKeys.isEmpty {
             baseNext = mergedMap
@@ -261,9 +261,8 @@ enum DictSyncDiff {
         )
     }
 
-    // 自动同步上传前确认本地没有又被改过。
     static func sameSnapshot(_ lhs: UserDictDocument, _ rhs: UserDictDocument) -> Bool {
-        mapsEqual(syncIndex(lhs), syncIndex(rhs))
+        mapsEqual(indexMap(lhs), indexMap(rhs))
     }
 
     private enum Pick {
@@ -272,7 +271,6 @@ enum DictSyncDiff {
         case conflict(WordItem)
     }
 
-    // 有快照时：只一边改过就采用那边；两边都改且内容不同则冲突。
     private static func pick(base: WordItem?, local: WordItem?, remote: WordItem?) -> Pick {
         switch (base, local, remote) {
         case let (_, local?, remote?) where sameContent(local, remote):
@@ -300,30 +298,22 @@ enum DictSyncDiff {
         }
     }
 
-    // 键带分组名，避免不同分组里的同词同码被当成一条。
-    private static func syncIndex(_ document: UserDictDocument) -> [String: WordItem] {
+    private static func identityKey(group: String, text: String, code: String) -> String {
+        "\(group)\t\(text)\t\(code)"
+    }
+
+    private static func indexMap(_ document: UserDictDocument) -> [String: WordItem] {
         var map: [String: WordItem] = [:]
-        for group in document.groups {
-            for entry in group.entries {
-                let key = "\(group.name)\t\(entry.text)\t\(entry.code)"
-                map[key] = WordItem(
-                    key: key,
-                    word: entry.text,
-                    code: entry.code,
-                    priority: priorityText(entry.weight),
-                    groupName: group.name
-                )
-            }
+        for item in flatten(document) {
+            map[item.key] = item
         }
         return map
     }
 
-    // 空权重和 0 不相等。分组已写在键里，这里只比权重。
     private static func sameContent(_ lhs: WordItem, _ rhs: WordItem) -> Bool {
-        lhs.priority == rhs.priority
+        lhs.priority == rhs.priority && lhs.note == rhs.note && lhs.groupName == rhs.groupName
     }
 
-    // 空权重记成空字符串，避免和写成 0 的行看成一样。
     private static func priorityText(_ weight: Int?) -> String {
         weight.map(String.init) ?? ""
     }
@@ -342,17 +332,21 @@ enum DictSyncDiff {
         return true
     }
 
-    // 按本地分组顺序放回词条；分组变了或是云端新词则追加到对应组。
     private static func document(from chosen: [String: WordItem], template: UserDictDocument) -> UserDictDocument {
         var result = template
         var used = Set<String>()
         for index in result.groups.indices {
             var kept: [UserDictEntry] = []
             for entry in result.groups[index].entries {
-                let key = "\(result.groups[index].name)\t\(entry.text)\t\(entry.code)"
+                let key = identityKey(
+                    group: result.groups[index].name,
+                    text: entry.text,
+                    code: entry.code
+                )
                 guard let item = chosen[key] else { continue }
                 var updated = entry
                 updated.weight = weightValue(item.priority)
+                updated.note = item.note
                 kept.append(updated)
                 used.insert(key)
             }
@@ -364,7 +358,8 @@ enum DictSyncDiff {
             let entry = UserDictEntry(
                 code: item.code,
                 text: item.word,
-                weight: weightValue(item.priority)
+                weight: weightValue(item.priority),
+                note: item.note
             )
             if let index = result.groups.firstIndex(where: { $0.name == item.groupName }) {
                 result.groups[index].entries.append(entry)

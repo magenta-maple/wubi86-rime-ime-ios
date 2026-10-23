@@ -400,8 +400,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         candidateBar.setEnglishMode(isEnglishMode)
     }
 
-    func updateCandidates(preedit: String, texts: [String]) {
-        candidateBar.update(preedit: preedit, candidates: texts)
+    func updateCandidates(preedit: String, texts: [String], comments: [String] = []) {
+        candidateBar.update(preedit: preedit, candidates: texts, comments: comments)
     }
 
     func beginAddWord(code: String, text: String = "") {
@@ -475,7 +475,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         candidateBar.commitPickedHanzi()
     }
 
-    func showExpandPanel(candidates: [String]) {
+    func showExpandPanel(candidates: [String], comments: [String] = []) {
         // 先切到「首行固定」再取可见数，面板跳过首行已显示项
         candidateBar.setExpanded(true)
         layoutIfNeeded()
@@ -485,7 +485,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             return
         }
         expandPanel.apply(theme: theme)
-        expandPanel.reload(candidates: candidates, skipCount: skip)
+        expandPanel.reload(candidates: candidates, comments: comments, skipCount: skip)
         expandPanel.isHidden = false
         bringSubviewToFront(expandPanel)
         bringSubviewToFront(candidateBar)

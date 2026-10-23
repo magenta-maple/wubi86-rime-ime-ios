@@ -38,6 +38,10 @@ final class RimeEngineStub: RimeEngine {
         return [RimeCandidate(text: buffer, comment: "stub")].prefix(limit).map { $0 }
     }
 
+    func allCandidates() -> [RimeCandidate] {
+        candidates(limit: 100)
+    }
+
     func commitText() -> String? {
         guard !buffer.isEmpty else { return nil }
         let text = buffer

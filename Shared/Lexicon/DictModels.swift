@@ -6,12 +6,15 @@ struct UserDictEntry: Codable, Equatable, Identifiable {
     var code: String
     var text: String
     var weight: Int?
+    /// 码表第四列，对应码表助手的备注
+    var note: String
 
     // 自造词默认不写权重。空和显式 0 不是一回事，同步时用来判断是否一致。
-    init(code: String, text: String, weight: Int? = nil) {
+    init(code: String, text: String, weight: Int? = nil, note: String = "") {
         self.code = code
         self.text = text
         self.weight = weight
+        self.note = note
     }
 }
 

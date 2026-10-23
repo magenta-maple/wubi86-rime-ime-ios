@@ -17,6 +17,7 @@ enum KeyboardPrefs {
     private static let candidateRankStepKey = "keyboard.candidateRank.step"
     private static let clearEmptyCodeKey = "keyboard.emptyCode.clear"
     private static let enterClearsCodeKey = "keyboard.enter.clearsCode"
+    private static let showCandidateCommentKey = "keyboard.candidate.showComment"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -123,6 +124,12 @@ enum KeyboardPrefs {
             return defaults.bool(forKey: clearEmptyCodeKey)
         }
         set { defaults.set(newValue, forKey: clearEmptyCodeKey) }
+    }
+
+    /// 是否在候选词后显示备注（Rime comment；缺失时用码表第四列）。默认关
+    static var showCommentInPanel: Bool {
+        get { defaults.bool(forKey: showCandidateCommentKey) }
+        set { defaults.set(newValue, forKey: showCandidateCommentKey) }
     }
 
     /// 回车清码：编码中按回车只清空编码，不把编码字母上屏。默认关，与 Rime 的默认回车行为一致

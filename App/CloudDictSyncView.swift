@@ -406,13 +406,13 @@ private struct SyncDiffSheet: View {
                                             Text("本地").font(.caption2).foregroundStyle(.secondary)
                                             Text(pair.local.word).fontWeight(.medium)
                                             Text(pair.local.code).foregroundStyle(.secondary)
-                                            Text(weightLabel(pair.local.priority)).font(.caption2).foregroundStyle(.tertiary)
+                                            Text(metaLabel(pair.local)).font(.caption2).foregroundStyle(.tertiary)
                                         }
                                         HStack(alignment: .firstTextBaseline) {
                                             Text("云端").font(.caption2).foregroundStyle(.secondary)
                                             Text(pair.remote.word).fontWeight(.medium)
                                             Text(pair.remote.code).foregroundStyle(.secondary)
-                                            Text(weightLabel(pair.remote.priority)).font(.caption2).foregroundStyle(.tertiary)
+                                            Text(metaLabel(pair.remote)).font(.caption2).foregroundStyle(.tertiary)
                                         }
                                     }
                                     .padding(.vertical, 2)
@@ -516,6 +516,13 @@ private struct SyncDiffSheet: View {
         priority.isEmpty ? "—" : "w\(priority)"
     }
 
+    private func metaLabel(_ item: DictSyncDiff.WordItem) -> String {
+        var parts: [String] = []
+        if !item.priority.isEmpty { parts.append(weightLabel(item.priority)) }
+        if !item.note.isEmpty { parts.append("备注 \(item.note)") }
+        return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+    }
+
     private func wordRow(_ item: DictSyncDiff.WordItem) -> some View {
         HStack {
             Text(item.word).fontWeight(.medium)
@@ -529,9 +536,11 @@ private struct SyncDiffSheet: View {
                     .clipShape(Capsule())
             }
             Spacer()
-            Text(weightLabel(item.priority))
+            Text(metaLabel(item))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+                .lineLimit(2)
+                .multilineTextAlignment(.trailing)
         }
     }
 

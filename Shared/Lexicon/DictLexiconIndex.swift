@@ -7,6 +7,7 @@ struct DictLexiconHit {
     let text: String
     let code: String
     let weight: Int?
+    let note: String
 }
 
 // 按编码 / 词面检索当前方案导入的码表，并改其中一行的权重。
@@ -56,6 +57,24 @@ final class DictLexiconIndex {
             }?.code ?? all[0].code
         }
         return all.filter { $0.code == chosenCode }
+    }
+
+    // 候选条词后要标的备注：取码表第四列的备注，同词多条时优先当前编码命中的那条。
+    func displayNotes(texts: [String], preedit: String) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        reloadIfNeeded()
+        let prefix = preedit.lowercased().filter { $0.isLetter }
+        let reverse = Self.isReverseLookup(preedit)
+        return texts.map { text in
+            let all = byText[text] ?? []
+            guard !all.isEmpty else { return "" }
+            let matched = reverse ? all : all.filter { prefix.isEmpty || $0.code.hasPrefix(prefix) }
+            let pool = matched.isEmpty ? all : matched
+            let exact = prefix.isEmpty ? [] : pool.filter { $0.code == prefix }
+            let preferred = exact.isEmpty ? pool : exact
+            return preferred.first { !$0.note.isEmpty }?.note ?? ""
+        }
     }
 
     // 只改这一行的权重列，分组和后面的备注保持不动。
@@ -124,10 +143,16 @@ final class DictLexiconIndex {
         return line + "\t" + value
     }
 
+    private static func isReverseLookup(_ preedit: String) -> Bool {
+        let trimmed = preedit.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.lowercased().hasPrefix("z")
+    }
+
     private struct ParsedLine {
         var text: String
         var code: String
         var weight: Int?
+        var note: String
     }
 
     // 缺权重列或空列记为 nil，方便和写成 0 的行区分。
@@ -154,10 +179,15 @@ final class DictLexiconIndex {
             CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
         }
         let secondHasCJK = code.unicodeScalars.contains { $0.value >= 0x4E00 && $0.value <= 0x9FFF }
+        let note = parts.count >= 4
+            ? parts[3...].joined(separator: "\t")
+                .replacingOccurrences(of: "\r", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
         if firstLooksLikeCode && secondHasCJK {
             swap(&text, &code)
         }
-        return ParsedLine(text: text, code: code.lowercased(), weight: weight)
+        return ParsedLine(text: text, code: code.lowercased(), weight: weight, note: note)
     }
 
     private func reloadIfNeeded() {
@@ -232,7 +262,8 @@ final class DictLexiconIndex {
                 groupName: group,
                 text: entry.text,
                 code: entry.code,
-                weight: entry.weight
+                weight: entry.weight,
+                note: entry.note
             )
             texts[entry.text, default: []].append(hit)
         }

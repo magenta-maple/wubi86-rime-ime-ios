@@ -10,6 +10,8 @@ protocol RimeEngine: AnyObject {
     func processKey(_ keyCode: Int32, modifiers: Int32) -> Bool
     func inputSchema(_ schemaId: String) -> Bool
     func candidates(limit: Int) -> [RimeCandidate]
+    /// 当前会话全部候选（含 comment）
+    func allCandidates() -> [RimeCandidate]
     func commitText() -> String?
     func clearComposition()
 }
@@ -17,6 +19,10 @@ protocol RimeEngine: AnyObject {
 extension RimeEngine {
     func start() throws {
         try start(forceFullCheck: false)
+    }
+
+    func allCandidateTexts() -> [String] {
+        allCandidates().map(\.text)
     }
 }
 

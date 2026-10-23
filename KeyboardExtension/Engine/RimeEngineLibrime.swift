@@ -74,8 +74,10 @@ final class RimeEngineLibrime: RimeEngine {
         bridge.changePage(backward)
     }
 
-    func allCandidateTexts() -> [String] {
-        bridge.allCandidates().map(\.text)
+    func allCandidates() -> [RimeCandidate] {
+        bridge.allCandidates().map {
+            RimeCandidate(text: $0.text, comment: $0.comment ?? "")
+        }
     }
 
     // 造词时查同编码词条，不碰当前组字会话

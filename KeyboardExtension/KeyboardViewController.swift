@@ -27,6 +27,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var lastPreedit = ""
     /// 当前栏上展示的候选（含 date/time 特殊项），与点击序号对齐
     private var displayedCandidates: [String] = []
+    private var displayedCandidateComments: [String] = []
     /// 展示列表前缀中特殊候选数量（不走 Rime select）
     private var specialCandidateCount = 0
     /// 标点候选。非空时候选栏展示这些符号，不走 Rime。
@@ -230,29 +231,53 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         if !punctSymbols.isEmpty { return }
         guard engineStarted, let snap = engine.snapshot() else {
             keyboardView.hideExpandPanel()
-            keyboardView.updateCandidates(preedit: "", texts: [])
+            keyboardView.updateCandidates(preedit: "", texts: [], comments: [])
             lastPreedit = ""
             displayedCandidates = []
+            displayedCandidateComments = []
             specialCandidateCount = 0
             return
         }
         lastPreedit = snap.preedit ?? ""
-        let rimeTexts = engine.allCandidateTexts()
+        let rimeCandidates = engine.allCandidates()
+        let rimeTexts = rimeCandidates.map(\.text)
+        let rimeComments = rimeCandidates.map(\.comment)
         // date / time 等：插入系统时间格式候选
         if let special = DateTimeCandidates.candidates(for: lastPreedit) {
             specialCandidateCount = special.count
             displayedCandidates = special + rimeTexts
+            displayedCandidateComments = Array(repeating: "", count: special.count) + rimeComments
         } else {
             specialCandidateCount = 0
             displayedCandidates = rimeTexts
+            displayedCandidateComments = candidateComments(rime: rimeComments, texts: rimeTexts, preedit: lastPreedit)
         }
-        keyboardView.updateCandidates(preedit: lastPreedit, texts: displayedCandidates)
+        keyboardView.updateCandidates(preedit: lastPreedit, texts: displayedCandidates, comments: displayedCandidateComments)
         if displayedCandidates.isEmpty {
             keyboardView.hideExpandPanel()
         } else if keyboardView.isExpandPanelVisible {
-            keyboardView.showExpandPanel(candidates: displayedCandidates)
+            keyboardView.showExpandPanel(
+                candidates: displayedCandidates,
+                comments: displayedCandidateComments
+            )
         }
         keyboardView.setCandidateRankAvailable(canRankCandidates)
+    }
+
+    private func candidateComments(rime: [String], texts: [String], preedit: String) -> [String] {
+        guard KeyboardPrefs.showCommentInPanel, DateTimeCandidates.candidates(for: preedit) == nil else {
+            return []
+        }
+        let typed = engine.rawInput()
+        let input = typed.isEmpty ? preedit : typed
+        let notes = DictLexiconIndex.shared.displayNotes(texts: texts, preedit: input)
+        return texts.indices.map { i in
+            let value = rime.indices.contains(i)
+                ? rime[i].trimmingCharacters(in: .whitespacesAndNewlines)
+                : ""
+            if !value.isEmpty { return value }
+            return notes.indices.contains(i) ? notes[i] : ""
+        }
     }
 
     /// 上屏编码（与 express_editor Return / commit_raw_input 一致）
@@ -284,7 +309,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
     }
 
-    // 上屏到宿主，并把其中的汉字记入最近 10 字
+    // 上屏到宿主，并把其中的汉字记入最近字（供无编码滑选造词）
     private func insertIntoHost(_ text: String) {
         RecentHanziStore.append(text: text)
         if !RecentHanziStore.characters.isEmpty {
@@ -629,8 +654,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         lastPreedit = ""
         specialCandidateCount = symbols.count
         displayedCandidates = symbols
+        displayedCandidateComments = []
         keyboardView.hideExpandPanel()
-        keyboardView.updateCandidates(preedit: "", texts: symbols)
+        keyboardView.updateCandidates(preedit: "", texts: symbols, comments: [])
         keyboardView.setCandidateRankAvailable(false)
     }
 
@@ -871,7 +897,10 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
             return
         }
         guard !displayedCandidates.isEmpty else { return }
-        keyboardView.showExpandPanel(candidates: displayedCandidates)
+        keyboardView.showExpandPanel(
+            candidates: displayedCandidates,
+            comments: displayedCandidateComments
+        )
     }
 
     func keyboardView(_ view: SystemLikeKeyboardView, didSelectExpandedCandidate index: Int) {
@@ -1013,15 +1042,24 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         rankGeneration += 1
         let generation = rankGeneration
         let preedit = lastPreedit
-        let texts = displayedCandidates.map {
-            $0.trimmingCharacters(in: .whitespacesAndNewlines)
-        }.filter { !$0.isEmpty }
+        let comments = displayedCandidateComments
+        var items: [(text: String, comment: String)] = []
+        items.reserveCapacity(displayedCandidates.count)
+        for (index, raw) in displayedCandidates.enumerated() {
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { continue }
+            let comment = index < comments.count ? comments[index] : ""
+            items.append((text, comment))
+        }
         keyboardView.showRankPanel(code: preedit)
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let loaded = texts.map { text -> RankEdit in
-                let hit = DictLexiconIndex.shared.preferredHit(text: text, preedit: preedit)
+            let loaded = items.map { item -> RankEdit in
+                let hit = DictLexiconIndex.shared.preferredHit(text: item.text, preedit: preedit)
+                // 面板备注跟候选条同一套：已算好的 comment，缺了再退回码表第四列。
+                let comment = item.comment.isEmpty ? (hit?.note ?? "") : item.comment
                 return RankEdit(
-                    text: text,
+                    text: item.text,
+                    comment: comment,
                     weight: hit?.weight ?? 0,
                     hasWeight: hit?.weight != nil,
                     hit: hit
@@ -1087,9 +1125,11 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     }
 
     private func publishRankRows(_ status: String, tone: CandidateRankPanelView.StatusTone) {
+        let showComment = KeyboardPrefs.showCommentInPanel
         let rows = rankRows.map { row in
             CandidateRankDisplay(
                 text: row.text,
+                comment: showComment ? row.comment : "",
                 weightText: row.hasWeight ? String(row.weight) : "—",
                 adjustable: row.hit != nil,
                 edited: row.edited
@@ -1165,15 +1205,16 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
 // 排序列表里的一行。hit 为空表示这字不在码表里，不能改权重。
 private struct RankEdit {
     var text: String
+    var comment: String
     var weight: Int
     var hasWeight: Bool
     var hit: DictLexiconHit?
     var edited = false
 }
 
-// 最近上屏的汉字，最多 10 个，供无编码时滑选造词
+// 最近上屏的汉字，供无编码时滑选造词。容量按宽屏够用留余量，栏上再按宽度截取显示。
 enum RecentHanziStore {
-    static let capacity = 10
+    static let capacity = 32
     private static let key = "keyboard.recentHanzi"
 
     private static var defaults: UserDefaults {
@@ -1185,7 +1226,7 @@ enum RecentHanziStore {
         return Array(stored.filter(WubiDictEncoder.isChineseHanzi).suffix(capacity))
     }
 
-    // 按上屏顺序追加，只留最后 10 个汉字
+    // 按上屏顺序追加，超出容量时丢掉最旧的
     static func append(text: String) {
         guard !text.isEmpty else { return }
         var chars = characters

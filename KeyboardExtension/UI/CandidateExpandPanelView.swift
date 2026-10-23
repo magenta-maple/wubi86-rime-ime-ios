@@ -34,9 +34,11 @@ final class CandidateExpandPanelView: UIView {
     private let collectionView: UICollectionView
     private var theme = KeyboardTheme.current(style: .light)
     private var items: [String] = []
+    private var comments: [String] = []
     private var indexOffset = 0
 
     private static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
+    private static let commentFont = UIFont.systemFont(ofSize: 11, weight: .regular)
 
     override init(frame: CGRect) {
         let layout = LeftAlignedFlowLayout()
@@ -74,12 +76,30 @@ final class CandidateExpandPanelView: UIView {
         collectionView.reloadData()
     }
 
-    func reload(candidates: [String], skipCount: Int) {
+    func reload(candidates: [String], comments: [String] = [], skipCount: Int) {
         indexOffset = max(0, min(skipCount, candidates.count))
         items = Array(candidates.dropFirst(indexOffset))
+        if comments.isEmpty {
+            self.comments = Array(repeating: "", count: items.count)
+        } else {
+            self.comments = Array(comments.dropFirst(indexOffset))
+            if self.comments.count < items.count {
+                self.comments += Array(repeating: "", count: items.count - self.comments.count)
+            }
+        }
         collectionView.reloadData()
         collectionView.setContentOffset(.zero, animated: false)
         collectionView.collectionViewLayout.invalidateLayout()
+    }
+
+    private static func preferredWidth(for text: String, comment: String) -> CGFloat {
+        let textWidth = (text as NSString).size(withAttributes: [.font: candidateFont]).width
+        var pairWidth = textWidth
+        if KeyboardPrefs.showCommentInPanel, !comment.isEmpty {
+            pairWidth += 4 + (comment as NSString).size(withAttributes: [.font: commentFont]).width
+        }
+        let hairline = 1 / UIScreen.main.scale
+        return max(ceil(pairWidth) + 40 + hairline, 48 + hairline)
     }
 }
 
@@ -90,7 +110,8 @@ extension CandidateExpandPanelView: UICollectionViewDataSource, UICollectionView
 
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ExpandCell.reuseId, for: indexPath) as! ExpandCell
-        cell.configure(text: items[indexPath.item], theme: theme)
+        let comment = indexPath.item < comments.count ? comments[indexPath.item] : ""
+        cell.configure(text: items[indexPath.item], comment: comment, theme: theme)
         return cell
     }
 
@@ -100,17 +121,15 @@ extension CandidateExpandPanelView: UICollectionViewDataSource, UICollectionView
 
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
         let text = items[indexPath.item]
-        let textWidth = (text as NSString).size(withAttributes: [.font: Self.candidateFont]).width
-        // 左右加宽留白，单格更好点；右侧 1px 分隔线占位
-        let hairline = 1 / UIScreen.main.scale
-        let width = ceil(textWidth) + 40 + hairline
-        return CGSize(width: max(width, 48 + hairline), height: 44)
+        let comment = indexPath.item < comments.count ? comments[indexPath.item] : ""
+        return CGSize(width: Self.preferredWidth(for: text, comment: comment), height: 44)
     }
 }
 
 private final class ExpandCell: UICollectionViewCell {
     static let reuseId = "ExpandCell"
-    private let label = UILabel()
+    private let textLabel = UILabel()
+    private let commentLabel = UILabel()
     private let rightBorder = UIView()
     private let bottomBorder = UIView()
 
@@ -118,10 +137,22 @@ private final class ExpandCell: UICollectionViewCell {
         super.init(frame: frame)
         contentView.backgroundColor = .clear
         backgroundColor = .clear
-        label.font = .systemFont(ofSize: 20, weight: .medium)
-        label.textAlignment = .center
-        label.translatesAutoresizingMaskIntoConstraints = false
-        contentView.addSubview(label)
+
+        textLabel.font = .systemFont(ofSize: 20, weight: .medium)
+        textLabel.textAlignment = .left
+        textLabel.setContentHuggingPriority(.required, for: .horizontal)
+        textLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        textLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(textLabel)
+
+        commentLabel.font = .systemFont(ofSize: 11, weight: .regular)
+        commentLabel.textAlignment = .left
+        commentLabel.isHidden = true
+        commentLabel.lineBreakMode = .byClipping
+        commentLabel.setContentHuggingPriority(.required, for: .horizontal)
+        commentLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        commentLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(commentLabel)
 
         let hairline = 1 / UIScreen.main.scale
         rightBorder.translatesAutoresizingMaskIntoConstraints = false
@@ -130,9 +161,12 @@ private final class ExpandCell: UICollectionViewCell {
         contentView.addSubview(bottomBorder)
 
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-            label.trailingAnchor.constraint(equalTo: rightBorder.leadingAnchor, constant: -12),
-            label.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            textLabel.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
+            textLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+
+            commentLabel.leadingAnchor.constraint(equalTo: textLabel.trailingAnchor, constant: 4),
+            commentLabel.centerYAnchor.constraint(equalTo: textLabel.centerYAnchor),
+            commentLabel.trailingAnchor.constraint(lessThanOrEqualTo: rightBorder.leadingAnchor, constant: -12),
 
             rightBorder.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
             rightBorder.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
@@ -149,11 +183,21 @@ private final class ExpandCell: UICollectionViewCell {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(text: String, theme: KeyboardTheme) {
-        label.text = text
-        label.textColor = theme.keyTitle
+    func configure(text: String, comment: String, theme: KeyboardTheme) {
+        textLabel.text = text
+        textLabel.textColor = theme.keyTitle
+        let showComment = KeyboardPrefs.showCommentInPanel && !comment.isEmpty
+        commentLabel.text = showComment ? comment : nil
+        commentLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
+        commentLabel.isHidden = !showComment
         contentView.backgroundColor = .clear
         rightBorder.backgroundColor = theme.separator
         bottomBorder.backgroundColor = theme.separator
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        commentLabel.text = nil
+        commentLabel.isHidden = true
     }
 }

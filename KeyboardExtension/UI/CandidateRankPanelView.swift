@@ -3,6 +3,7 @@ import UIKit
 // 排序面板上一行候选。不能改权重的行不允许拖动。
 struct CandidateRankDisplay {
     var text: String
+    var comment: String
     var weightText: String
     var adjustable: Bool
     var edited: Bool
@@ -58,7 +59,8 @@ final class CandidateRankPanelView: UIView, UITableViewDataSource, UITableViewDe
         tableView.dataSource = self
         tableView.delegate = self
         tableView.separatorInset = UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
-        tableView.rowHeight = 36
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 44
         tableView.backgroundColor = .clear
         tableView.disableScrollEdgeBlur()
         tableView.translatesAutoresizingMaskIntoConstraints = false
@@ -250,7 +252,9 @@ private final class RankCell: UITableViewCell {
     static let reuseId = "RankCell"
     private let grip = UIImageView()
     private let wordLabel = UILabel()
+    private let commentLabel = UILabel()
     private let weightLabel = UILabel()
+    private let textStack = UIStackView()
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -258,23 +262,46 @@ private final class RankCell: UITableViewCell {
         backgroundColor = .clear
         grip.image = UIImage(systemName: "line.3.horizontal")
         grip.contentMode = .scaleAspectFit
+        grip.setContentHuggingPriority(.required, for: .horizontal)
         grip.translatesAutoresizingMaskIntoConstraints = false
+
         wordLabel.font = .systemFont(ofSize: 17, weight: .medium)
-        wordLabel.translatesAutoresizingMaskIntoConstraints = false
+        wordLabel.numberOfLines = 1
+        wordLabel.lineBreakMode = .byTruncatingTail
+
+        commentLabel.font = .systemFont(ofSize: 12, weight: .regular)
+        commentLabel.numberOfLines = 0
+        commentLabel.lineBreakMode = .byWordWrapping
+        commentLabel.isHidden = true
+
+        textStack.axis = .vertical
+        textStack.alignment = .leading
+        textStack.spacing = 2
+        textStack.addArrangedSubview(wordLabel)
+        textStack.addArrangedSubview(commentLabel)
+        textStack.translatesAutoresizingMaskIntoConstraints = false
+        textStack.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
         weightLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
         weightLabel.textAlignment = .right
+        weightLabel.setContentHuggingPriority(.required, for: .horizontal)
+        weightLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         weightLabel.translatesAutoresizingMaskIntoConstraints = false
+
         contentView.addSubview(grip)
-        contentView.addSubview(wordLabel)
+        contentView.addSubview(textStack)
         contentView.addSubview(weightLabel)
         NSLayoutConstraint.activate([
             grip.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
             grip.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             grip.widthAnchor.constraint(equalToConstant: 18),
             grip.heightAnchor.constraint(equalToConstant: 18),
-            wordLabel.leadingAnchor.constraint(equalTo: grip.trailingAnchor, constant: 8),
-            wordLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            weightLabel.leadingAnchor.constraint(greaterThanOrEqualTo: wordLabel.trailingAnchor, constant: 8),
+
+            textStack.leadingAnchor.constraint(equalTo: grip.trailingAnchor, constant: 8),
+            textStack.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 8),
+            textStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -8),
+
+            weightLabel.leadingAnchor.constraint(greaterThanOrEqualTo: textStack.trailingAnchor, constant: 8),
             weightLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
             weightLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             weightLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 36)
@@ -292,5 +319,16 @@ private final class RankCell: UITableViewCell {
         grip.tintColor = color.withAlphaComponent(0.7)
         weightLabel.textColor = row.edited ? theme.accent : color.withAlphaComponent(0.7)
         weightLabel.font = .monospacedDigitSystemFont(ofSize: 14, weight: row.edited ? .semibold : .regular)
+
+        let showComment = KeyboardPrefs.showCommentInPanel && !row.comment.isEmpty
+        commentLabel.text = showComment ? row.comment : nil
+        commentLabel.textColor = color.withAlphaComponent(0.55)
+        commentLabel.isHidden = !showComment
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        commentLabel.text = nil
+        commentLabel.isHidden = true
     }
 }

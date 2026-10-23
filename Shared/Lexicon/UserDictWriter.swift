@@ -196,18 +196,31 @@ enum UserDictWriter {
             CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0)
         }
         let secondHasCJK = code.unicodeScalars.contains { $0.value >= 0x4E00 && $0.value <= 0x9FFF }
+        let note = parts.count >= 4
+            ? parts[3...].joined(separator: "\t")
+                .replacingOccurrences(of: "\r", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            : ""
         if firstLooksLikeCode && secondHasCJK {
             swap(&text, &code)
         }
-        return UserDictEntry(code: code.lowercased(), text: text, weight: weight)
+        return UserDictEntry(code: code.lowercased(), text: text, weight: weight, note: note)
     }
 
-    // 权重为空时只写词和编码，不补 0。
+    // 有备注时写出四列，避免备注被当成权重
     private static func entryLine(_ entry: UserDictEntry) -> String {
-        if let weight = entry.weight {
-            return "\(entry.text)\t\(entry.code)\t\(weight)"
+        let note = entry.note
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if note.isEmpty {
+            if let weight = entry.weight {
+                return "\(entry.text)\t\(entry.code)\t\(weight)"
+            }
+            return "\(entry.text)\t\(entry.code)"
         }
-        return "\(entry.text)\t\(entry.code)"
+        let weightCol = entry.weight.map(String.init) ?? ""
+        return "\(entry.text)\t\(entry.code)\t\(weightCol)\t\(note)"
     }
 
     static func markNeedsDeploy() {

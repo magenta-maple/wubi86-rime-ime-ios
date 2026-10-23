@@ -30,6 +30,9 @@ struct UserLexiconView: View {
                 NavigationLink("主词库 / 自动编码") {
                     MainDictSettingsView()
                 }
+                NavigationLink("WiFi 管理词库文件") {
+                    ConfigSettingsView()
+                }
                 Toggle("分组目录", isOn: Binding(
                     get: { document.isGroupMode },
                     set: { setGroupMode($0) }
@@ -44,7 +47,7 @@ struct UserLexiconView: View {
                 flatEntriesSection
             }
         }
-        .navigationTitle("词库")
+        .navigationTitle("词库管理")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Button("导出") {

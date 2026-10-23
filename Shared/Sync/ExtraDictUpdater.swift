@@ -56,7 +56,12 @@ enum ExtraDictUpdater {
             let name = item.category_name
             // 线上 0 或未给权重都落成空列，不写成 0。
             let weight: Int? = item.weight > 0 ? item.weight : nil
-            let entry = UserDictEntry(code: item.code, text: item.word, weight: weight)
+            let entry = UserDictEntry(
+                code: item.code.lowercased(),
+                text: item.word,
+                weight: weight,
+                note: item.comment?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            )
             if lastName != name {
                 groups.append(UserDictGroup(name: name, entries: [entry]))
                 lastName = name
@@ -89,12 +94,7 @@ enum ExtraDictUpdater {
         let body = groups.map { group -> String in
             var block = "## \(group.name)\n"
             for entry in group.entries {
-                // 空权重或 0 省略，与线上镜像常见写法一致
-                if let weight = entry.weight, weight > 0 {
-                    block += "\(entry.text)\t\(entry.code)\t\(weight)\n"
-                } else {
-                    block += "\(entry.text)\t\(entry.code)\n"
-                }
+                block += line(for: entry) + "\n"
             }
             if block.hasSuffix("\n") { block.removeLast() }
             return block
@@ -104,5 +104,21 @@ enum ExtraDictUpdater {
             yaml += "\n"
         }
         return yaml
+    }
+
+    // 无权重且无备注时只写词和编码；有备注时补上权重列，避免备注错位
+    private static func line(for entry: UserDictEntry) -> String {
+        let note = entry.note
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if note.isEmpty {
+            if let weight = entry.weight, weight > 0 {
+                return "\(entry.text)\t\(entry.code)\t\(weight)"
+            }
+            return "\(entry.text)\t\(entry.code)"
+        }
+        let weightCol = entry.weight.map(String.init) ?? ""
+        return "\(entry.text)\t\(entry.code)\t\(weightCol)\t\(note)"
     }
 }

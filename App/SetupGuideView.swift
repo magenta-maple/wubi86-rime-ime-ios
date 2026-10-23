@@ -46,7 +46,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case lookAndFeel
     case input
     case lexicon
-    case config
     case scheme
 
     var id: String { rawValue }
@@ -56,9 +55,8 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .inputTest: return "输入测试"
         case .keyboardEnable: return "启用键盘"
         case .lookAndFeel: return "外观与触感"
-        case .input: return "输入"
-        case .lexicon: return "词库"
-        case .config: return "配置"
+        case .input: return "输入习惯"
+        case .lexicon: return "词库管理"
         case .scheme: return "方案"
         }
     }
@@ -70,7 +68,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lookAndFeel: return "paintpalette"
         case .input: return "textformat"
         case .lexicon: return "book"
-        case .config: return "hammer"
         case .scheme: return "arrow.counterclockwise"
         }
     }
@@ -269,8 +266,6 @@ struct SetupGuideView: View {
             InputBehaviorSettingsView()
         case .lexicon:
             UserLexiconView()
-        case .config:
-            ConfigSettingsView()
         case .scheme:
             SchemeSettingsView()
         }
@@ -483,15 +478,20 @@ private struct LookAndFeelSettingsView: View {
     }
 }
 
-/// 输入页：五笔打码、符号键盘行为 + 标点改键（同页展开，不再套一层）
+/// 输入习惯：五笔打码、符号键盘行为 + 标点改键（同页展开，不再套一层）
 private struct InputBehaviorSettingsView: View {
     @State private var closeSymbolPage = KeyboardPrefs.closesSymbolPageAfterInput
     @State private var clearEmptyCode = KeyboardPrefs.clearEmptyCode
     @State private var enterClearsCode = KeyboardPrefs.enterClearsCode
+    @State private var showCandidateComment = KeyboardPrefs.showCommentInPanel
 
     var body: some View {
         List {
             Section {
+                Toggle("显示候选备注", isOn: $showCandidateComment)
+                    .onChange(of: showCandidateComment) { value in
+                        KeyboardPrefs.showCommentInPanel = value
+                    }
                 Toggle("空码清空", isOn: $clearEmptyCode)
                     .onChange(of: clearEmptyCode) { value in
                         KeyboardPrefs.clearEmptyCode = value
@@ -503,7 +503,7 @@ private struct InputBehaviorSettingsView: View {
             } header: {
                 Text("五笔打码")
             } footer: {
-                Text("空码清空：打满四码仍无候选时自动清空编码。回车清码：编码中按回车只清空编码，不上屏字母。设置立即生效；z 开头的拼音反查和 date / time 等预置编码不受影响。")
+                Text("显示候选备注：优先显示 Rime 的 comment，没有时显示码表第四列备注。空码清空：打满四码仍无候选时自动清空编码。回车清码：编码中按回车只清空编码，不上屏字母。设置立即生效；z 开头的拼音反查和 date / time 等预置编码不受影响。")
             }
 
             Section {
@@ -518,12 +518,12 @@ private struct InputBehaviorSettingsView: View {
             // 标点设置直接铺在本页，无需再点进子页
             PunctuationSettingsSections()
         }
-        .navigationTitle("输入")
+        .navigationTitle("输入习惯")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
 
-/// 部署和配置文件管理都在这一页，进入时开局域网服务
+/// WiFi 管理词库文件：部署 + 局域网文件管理，进入时开局域网服务
 struct ConfigSettingsView: View {
     @ObservedObject private var server = RimeFileSyncServer.shared
     @State private var copied = false
@@ -602,7 +602,7 @@ struct ConfigSettingsView: View {
                     .textSelection(.enabled)
             }
         }
-        .navigationTitle("配置")
+        .navigationTitle("WiFi 管理词库文件")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             server.start()

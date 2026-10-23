@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 标点设置区块：嵌进「输入」页 List，不再单独推一层
+/// 标点设置区块：嵌进「输入习惯」页 List，不再单独推一层
 struct PunctuationSettingsSections: View {
     @State private var revision = 0
     @State private var confirmRestore = false
