@@ -23,6 +23,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var deleteTimer: Timer?
     private var deleteRepeatCount = 0
     private var engineStarted = false
+    /// 冷启动时引擎在后台初始化，避免卡住键盘弹出动画
+    private var engineStarting = false
+    /// 引擎未就绪时暂存会进 Rime 的按键，就绪后按序补打
+    private var pendingKeysWhileStarting: [KeyAction] = []
+    private var isFlushingPendingKeys = false
     /// 最近一次编码（点造词时锁定为词条编码）
     private var lastPreedit = ""
     /// 当前栏上展示的候选（含 date/time 特殊项），与点击序号对齐
@@ -205,6 +210,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         // App 部署 / 用户词变更：优先就地 redeploy（不删 build）；失败再整引擎重启
         let needsDeploy = UserDictWriter.consumeNeedsDeploy()
         if needsDeploy, engineStarted {
+            // redeploy 期间仍走主线程，避免与正在输入的 session 并发
             if engine.redeploy() {
                 refreshCandidates()
                 return
@@ -212,17 +218,63 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             engine.stop()
             engineStarted = false
         }
-        guard !engineStarted else { return }
-        do {
-            let user = RimeResourceDeployer.resolveUserDataURL()
-            let hasTable = FileManager.default.fileExists(
-                atPath: user.appendingPathComponent("build/wubi86_jidian.table.bin").path
-            )
-            // 有产物时 full_check 只做增量；无产物才全量编译
-            try engine.start(forceFullCheck: needsDeploy || !hasTable)
-            engineStarted = true
-        } catch {
-            engineStarted = false
+        guard !engineStarted, !engineStarting else { return }
+
+        let user = RimeResourceDeployer.resolveUserDataURL()
+        let hasTable = FileManager.default.fileExists(
+            atPath: user.appendingPathComponent("build/wubi86_jidian.table.bin").path
+        )
+        // 有产物时 full_check 只做增量；无产物才全量编译
+        let forceFullCheck = needsDeploy || !hasTable
+        engineStarting = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self else { return }
+            do {
+                try self.engine.start(forceFullCheck: forceFullCheck)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.engineStarted = true
+                    self.engineStarting = false
+                    self.refreshCandidates()
+                    self.flushPendingKeysAfterEngineStart()
+                }
+            } catch {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.engineStarted = false
+                    self.engineStarting = false
+                    self.pendingKeysWhileStarting.removeAll()
+                }
+            }
+        }
+    }
+
+    /// 冷启动未完成时，中文五笔相关按键先入队，避免字母直出到宿主
+    private func shouldBufferKeyWhileEngineStarting(_ key: KeyAction) -> Bool {
+        guard engineStarting, !engineStarted else { return false }
+        if keyboardView.isEnglishMode { return false }
+        // 造词改编码不进 Rime
+        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode { return false }
+        if !pendingKeysWhileStarting.isEmpty {
+            switch key {
+            case .character, .space, .delete, .returnKey: return true
+            default: return false
+            }
+        }
+        guard case .character(let text) = key,
+              let scalar = text.unicodeScalars.first else { return false }
+        let value = scalar.value
+        return (65...90).contains(value) || (97...122).contains(value)
+    }
+
+    private func flushPendingKeysAfterEngineStart() {
+        guard !pendingKeysWhileStarting.isEmpty else { return }
+        let keys = pendingKeysWhileStarting
+        pendingKeysWhileStarting.removeAll()
+        isFlushingPendingKeys = true
+        defer { isFlushingPendingKeys = false }
+        for key in keys {
+            handle(key: key)
         }
     }
 
@@ -429,6 +481,11 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     private func handle(key: KeyAction) {
         // 排序盖住按键区时不改当前编码。
         if keyboardView.isRankPanelVisible { return }
+        // 引擎后台启动中：五笔字母等先排队，键面照常弹出
+        if !isFlushingPendingKeys, shouldBufferKeyWhileEngineStarting(key) {
+            pendingKeysWhileStarting.append(key)
+            return
+        }
         if keyboardView.isPickingRecentHanzi {
             handleKeyWhilePickingHanzi(key)
             return
