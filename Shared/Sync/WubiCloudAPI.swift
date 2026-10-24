@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 /// 云端词库 API（对齐码表助手 portal-go JWT：Bearer + X-Access-Token 续签）
@@ -71,61 +70,6 @@ enum WubiCloudAPI {
     }
 
     private struct EmptyData: Decodable {}
-
-    // MARK: - Register
-
-    struct RegisterData {
-        let uid: Int?
-        let email_verified: Bool?
-
-        init(uid: Int? = nil, email_verified: Bool? = nil) {
-            self.uid = uid
-            self.email_verified = email_verified
-        }
-    }
-
-    /// POST user/register；App HMAC 免邀请码。成功后仍需邮箱验证再登录。
-    @discardableResult
-    static func register(
-        email: String,
-        password: String,
-        nickname: String,
-        baseURL: String = WubiCloudConfig.baseURL
-    ) async throws -> RegisterData {
-        let mail = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !mail.isEmpty, !password.isEmpty else {
-            throw APIError.serverMessage("请填写邮箱和密码")
-        }
-        let ts = Int64(Date().timeIntervalSince1970)
-        let client = WubiCloudConfig.registerClient
-        let sign = appRegisterSign(client: client, email: mail, ts: ts)
-
-        let url = try makeURL(base: baseURL, path: "user/register")
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "email": mail,
-            "password": password,
-            "nickname": nick,
-            "client": client,
-            "ts": ts,
-            "sign": sign
-        ])
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validateHTTP(response)
-        // portal 失败时常把 data 设成 ""，不能按强类型 RegisterData 解码
-        let root = try decodePortalRoot(data)
-        guard root.success else {
-            throw APIError.serverMessage(root.message ?? "注册失败")
-        }
-        let payload = root.dataObject
-        let uid = portalInt(payload?["uid"])
-        let verified = payload?["email_verified"] as? Bool
-        return RegisterData(uid: uid, email_verified: verified)
-    }
 
     // MARK: - Login
 
@@ -374,12 +318,13 @@ enum WubiCloudAPI {
         userInfo: WubiCloudUserInfo? = WubiCloudConfig.userInfo,
         baseURL: String = WubiCloudConfig.baseURL
     ) async throws -> [ExtraWordItem] {
-        guard let userInfo, userInfo.isLoggedIn else { throw APIError.notLoggedIn }
         let url = try makeURL(base: baseURL, path: "word/export-extra")
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        applyAuth(userInfo, to: &request)
+        if let userInfo, userInfo.isLoggedIn {
+            applyAuth(userInfo, to: &request)
+        }
         request.httpBody = Data("{}".utf8)
 
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -428,14 +373,6 @@ enum WubiCloudAPI {
         case .none, is NSNull: return ""
         default: return String(describing: value!)
         }
-    }
-
-    // portal-go：HMAC-SHA256(secret, client + "\n" + email + "\n" + ts) 十六进制小写
-    private static func appRegisterSign(client: String, email: String, ts: Int64) -> String {
-        let payload = "\(client)\n\(email)\n\(ts)"
-        let key = SymmetricKey(data: Data(WubiCloudConfig.registerSecret.utf8))
-        let mac = HMAC<SHA256>.authenticationCode(for: Data(payload.utf8), using: key)
-        return mac.map { String(format: "%02x", $0) }.joined()
     }
 
     private static func makeURL(base: String, path: String) throws -> URL {

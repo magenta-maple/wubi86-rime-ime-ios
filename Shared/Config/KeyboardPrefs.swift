@@ -45,7 +45,10 @@ enum KeyboardPrefs {
             if defaults.object(forKey: hapticEnabledKey) == nil { return true }
             return defaults.bool(forKey: hapticEnabledKey)
         }
-        set { defaults.set(newValue, forKey: hapticEnabledKey) }
+        set {
+            defaults.set(newValue, forKey: hapticEnabledKey)
+            noteHapticPrefsChanged()
+        }
     }
 
     /// 震动力度档位：0 极轻 / 1 轻 / 2 中 / 3 重 / 4 极重（默认中）
@@ -64,7 +67,21 @@ enum KeyboardPrefs {
             }
             return 2
         }
-        set { defaults.set(min(hapticIntensityMaxLevel, max(0, newValue)), forKey: hapticIntensityLevelKey) }
+        set {
+            defaults.set(min(hapticIntensityMaxLevel, max(0, newValue)), forKey: hapticIntensityLevelKey)
+            noteHapticPrefsChanged()
+        }
+    }
+
+    /// 设置页改震动后通知键盘扩展重新读缓存（跨进程）
+    private static func noteHapticPrefsChanged() {
+        CFNotificationCenterPostNotification(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            CFNotificationName("cn.kylebing.wubi86rime.hapticPrefs" as CFString),
+            nil,
+            nil,
+            true
+        )
     }
 
     /// 供 UIImpactFeedback 使用的强度 0...1

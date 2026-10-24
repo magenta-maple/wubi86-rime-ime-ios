@@ -334,11 +334,11 @@ final class KeyCapView: UIControl {
     // MARK: - 回删
 
     private func beginDeletePress() {
-        // 先启动连删倒计时，再执行首次删除，避免 Rime 耗时叠加到等待时间
         deleteArmed = true
         deleteRepeatActive = false
+        // 先触感，再改按下色和连删计时。首删在回调里排队，不挡这一下震动
+        onTouchDown?(self)
         isHighlighted = true
-        refreshColors()
         deleteRepeatTimer?.invalidate()
         let timer = Timer(timeInterval: deleteRepeatDelay, repeats: false) { [weak self] _ in
             guard let self, self.deleteArmed else { return }
@@ -347,8 +347,6 @@ final class KeyCapView: UIControl {
         }
         RunLoop.main.add(timer, forMode: .common)
         deleteRepeatTimer = timer
-        // 整个删除格子的 touchDown 都会立即首删
-        onTouchDown?(self)
     }
 
     private func finishDeletePress() {
@@ -400,9 +398,10 @@ final class KeyCapView: UIControl {
     }
 
     private func handleTouchDown() {
-        isHighlighted = true
-        shouldCommitSecondary = false
+        // 触感在换色之前。换色会同步改多个 label，会把震动往后推
         onTouchDown?(self)
+        shouldCommitSecondary = false
+        isHighlighted = true
         if case .space = spec.action {
             spaceLongPressTimer?.invalidate()
             let timer = Timer(timeInterval: 0.35, repeats: false) { [weak self] _ in

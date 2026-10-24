@@ -44,8 +44,6 @@ struct CloudDictSyncView: View {
                 }
             } header: {
                 Text("账号")
-            } footer: {
-                Text("与码表助手共用 portal 账号。")
             }
 
             // 扩展词库：线上镜像，只拉不推。分类用字色和字号区分体量。
@@ -63,7 +61,7 @@ struct CloudDictSyncView: View {
                         Label("从线上更新扩展词库", systemImage: "arrow.down.circle")
                     }
                 }
-                .disabled(!loggedIn || isPullingExtra || controller.isApplying)
+                .disabled(isPullingExtra || controller.isApplying)
                 if let extraMessage {
                     Text(extraMessage)
                         .font(.footnote)
@@ -75,7 +73,7 @@ struct CloudDictSyncView: View {
                     .foregroundStyle(.indigo)
                     .textCase(nil)
             } footer: {
-                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步。分类名称的颜色不同，字号随词条多少变化。")
+                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步；无需登录即可拉取。分类名称的颜色不同，字号随词条多少变化。")
             }
             .id("extra-\(refreshTick)")
 
@@ -333,11 +331,6 @@ struct CloudDictSyncView: View {
     }
 
     private func pullExtraDict() async {
-        guard loggedIn else {
-            extraMessage = "未登录，请先登录"
-            extraIsError = true
-            return
-        }
         isPullingExtra = true
         extraMessage = nil
         defer { isPullingExtra = false }

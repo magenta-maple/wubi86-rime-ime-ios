@@ -1,5 +1,37 @@
 import UIKit
 
+private enum InputJob {
+    case key(KeyAction, command: Bool, rankVisible: Bool)
+    case cursor(Int)
+    case select(Int)
+    /// 在引擎队列上执行。界面更新走 performUI，以便和按键排成一队。
+    case work(() -> Void)
+}
+
+private struct InputFlags {
+    var rankVisible = false
+    var picking = false
+    var addWord = false
+    var editingCode = false
+    var english = false
+    var command = false
+    var upper = false
+    var onSymbolPage = false
+    var onNumberPage = false
+    var punct: [String] = []
+    var displayed: [String] = []
+    var specialCount = 0
+    /// 仅标点键会读宿主光标前文字，避免每个字母都做一次跨进程读取
+    var context: String? = nil
+}
+
+private struct CandidatePaint {
+    var preedit: String
+    var texts: [String]
+    var comments: [String]
+    var specialCount: Int
+}
+
 /// 键盘扩展入口：Rime 五笔 + 仿系统键盘
 final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedback {
     var enableInputClicksWhenVisible: Bool { true }
@@ -22,12 +54,24 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var keyboardHeightConstraint: NSLayoutConstraint?
     private var deleteTimer: Timer?
     private var deleteRepeatCount = 0
+    /// 长按连删额外排进队列的次数。松手时只丢掉这些，保留按下时那一次删除。
+    private var repeatDeletesQueued = 0
     private var engineStarted = false
     /// 冷启动时引擎在后台初始化，避免卡住键盘弹出动画
     private var engineStarting = false
-    /// 引擎未就绪时暂存会进 Rime 的按键，就绪后按序补打
-    private var pendingKeysWhileStarting: [KeyAction] = []
-    private var isFlushingPendingKeys = false
+    /// 引擎未就绪时暂存会进 Rime 的按键，只在引擎队列上读写
+    private var pendingRimeKeys: [(key: KeyAction, flags: InputFlags)] = []
+    private static let engineQueueToken = DispatchSpecificKey<UInt8>()
+    private let engineQueue: DispatchQueue = {
+        let queue = DispatchQueue(label: "cn.kylebing.meifeng.rime", qos: .userInteractive)
+        queue.setSpecific(key: KeyboardViewController.engineQueueToken, value: 1)
+        return queue
+    }()
+    private var inputJobs: [InputJob] = []
+    private var inputBusy = false
+    /// 为 true 时界面更新先攒着，等这次按键的引擎工作结束再一次性回主线程
+    private var collectingUI = false
+    private var pendingUI: [() -> Void] = []
     /// 最近一次编码（点造词时锁定为词条编码）
     private var lastPreedit = ""
     /// 当前栏上展示的候选（含 date/time 特殊项），与点击序号对齐
@@ -37,6 +81,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var specialCandidateCount = 0
     /// 标点候选。非空时候选栏展示这些符号，不走 Rime。
     private var punctSymbols: [String] = []
+    /// 中文引号、单引号：第一次前引号，第二次后引号。
+    private var quotePair = PunctuationPrefs.PairState()
     /// 最近一次查过同码词的编码，词条改字时不再重复查
     private var sameCodeLookup = ""
     /// 标点上屏后的回字母已排进下一轮，避免同一次按键排两次
@@ -76,7 +122,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         keyboardView.applyTraitCollection(traitCollection)
         // 连接建立后再读；系统已提供底部切换入口时不在键面画地球键
         syncNeedsInputModeSwitchKey()
+        // 每次键盘出现从前往引号开始，避免沿用上次的后引号。
+        quotePair.reset()
         startEngineIfNeeded()
+        feedback.startKeepingWarm()
+        feedback.reloadFromPrefs()
         // 完全访问关闭时扩展没有网络，自动同步留到 App 前台或下次打开键盘。
         UserDictAutoSync.canReachNetwork = { [weak self] in
             self?.hasFullAccess == true
@@ -93,6 +143,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        feedback.stopKeepingWarm()
         // 收起键盘时把已经改过的权重部署进去。
         if keyboardView.isRankPanelVisible {
             finishCandidateRank()
@@ -202,60 +253,57 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func reloadUserDictIfIdle() {
-        if engineStarted, engine.snapshot()?.isComposing == true { return }
-        startEngineIfNeeded()
+        engineQueue.async { [weak self] in
+            guard let self else { return }
+            if self.engine.isReady, self.engine.snapshot()?.isComposing == true { return }
+            self.startEngineOnQueue()
+        }
     }
 
     private func startEngineIfNeeded() {
-        // App 部署 / 用户词变更：优先就地 redeploy（不删 build）；失败再整引擎重启
+        engineQueue.async { [weak self] in
+            self?.startEngineOnQueue()
+        }
+    }
+
+    /// 引擎队列上启动或重部署。和 processKey 串行，避免和正在输入的会话并发。
+    private func startEngineOnQueue() {
         let needsDeploy = UserDictWriter.consumeNeedsDeploy()
-        if needsDeploy, engineStarted {
-            // redeploy 期间仍走主线程，避免与正在输入的 session 并发
+        if needsDeploy, engine.isReady {
             if engine.redeploy() {
-                refreshCandidates()
+                publishCandidates()
                 return
             }
             engine.stop()
-            engineStarted = false
+            performUI { self.engineStarted = false }
         }
-        guard !engineStarted, !engineStarting else { return }
+        guard !engine.isReady, !engineStarting else { return }
 
         let user = RimeResourceDeployer.resolveUserDataURL()
         let hasTable = FileManager.default.fileExists(
             atPath: user.appendingPathComponent("build/wubi86_jidian.table.bin").path
         )
-        // 有产物时 full_check 只做增量；无产物才全量编译
         let forceFullCheck = needsDeploy || !hasTable
         engineStarting = true
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            do {
-                try self.engine.start(forceFullCheck: forceFullCheck)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.engineStarted = true
-                    self.engineStarting = false
-                    self.refreshCandidates()
-                    self.flushPendingKeysAfterEngineStart()
-                }
-            } catch {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.engineStarted = false
-                    self.engineStarting = false
-                    self.pendingKeysWhileStarting.removeAll()
-                }
-            }
+        do {
+            try engine.start(forceFullCheck: forceFullCheck)
+            engineStarting = false
+            performUI { self.engineStarted = true }
+            publishCandidates()
+            flushPendingRimeKeys()
+        } catch {
+            engineStarting = false
+            pendingRimeKeys.removeAll()
+            performUI { self.engineStarted = false }
         }
     }
 
     /// 冷启动未完成时，中文五笔相关按键先入队，避免字母直出到宿主
-    private func shouldBufferKeyWhileEngineStarting(_ key: KeyAction) -> Bool {
-        guard engineStarting, !engineStarted else { return false }
-        if keyboardView.isEnglishMode { return false }
-        // 造词改编码不进 Rime
-        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode { return false }
-        if !pendingKeysWhileStarting.isEmpty {
+    private func shouldBufferKeyWhileEngineStarting(_ key: KeyAction, flags: InputFlags) -> Bool {
+        guard !engine.isReady else { return false }
+        if flags.english { return false }
+        if flags.addWord, flags.editingCode { return false }
+        if !pendingRimeKeys.isEmpty {
             switch key {
             case .character, .space, .delete, .returnKey: return true
             default: return false
@@ -267,21 +315,56 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         return (65...90).contains(value) || (97...122).contains(value)
     }
 
-    private func flushPendingKeysAfterEngineStart() {
-        guard !pendingKeysWhileStarting.isEmpty else { return }
-        let keys = pendingKeysWhileStarting
-        pendingKeysWhileStarting.removeAll()
-        isFlushingPendingKeys = true
-        defer { isFlushingPendingKeys = false }
-        for key in keys {
-            handle(key: key)
+    private func flushPendingRimeKeys() {
+        let keys = pendingRimeKeys
+        pendingRimeKeys.removeAll()
+        for item in keys {
+            resolveQueuedKey(item.key, flags: item.flags)
         }
     }
 
     private func refreshCandidates() {
-        // 标点候选开着时不要被 Rime 刷新盖掉。
+        if isOnEngineQueue {
+            publishCandidates()
+            return
+        }
+        engineQueue.async { [weak self] in
+            self?.publishCandidates()
+        }
+    }
+
+    /// 在引擎队列上取候选和备注，再把界面更新送回主线程
+    private func publishCandidates() {
+        guard engine.isReady, let snap = engine.snapshot() else {
+            performUI { self.applyCandidatePaint(nil) }
+            return
+        }
+        let preedit = snap.preedit ?? ""
+        let rimeCandidates = engine.allCandidates()
+        let rimeTexts = rimeCandidates.map(\.text)
+        let rimeComments = rimeCandidates.map(\.comment)
+        let paint: CandidatePaint
+        if let special = DateTimeCandidates.candidates(for: preedit) {
+            paint = CandidatePaint(
+                preedit: preedit,
+                texts: special + rimeTexts,
+                comments: Array(repeating: "", count: special.count) + rimeComments,
+                specialCount: special.count
+            )
+        } else {
+            paint = CandidatePaint(
+                preedit: preedit,
+                texts: rimeTexts,
+                comments: candidateComments(rime: rimeComments, texts: rimeTexts, preedit: preedit),
+                specialCount: 0
+            )
+        }
+        performUI { self.applyCandidatePaint(paint) }
+    }
+
+    private func applyCandidatePaint(_ paint: CandidatePaint?) {
         if !punctSymbols.isEmpty { return }
-        guard engineStarted, let snap = engine.snapshot() else {
+        guard let paint else {
             keyboardView.hideExpandPanel()
             keyboardView.updateCandidates(preedit: "", texts: [], comments: [])
             lastPreedit = ""
@@ -290,21 +373,11 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             specialCandidateCount = 0
             return
         }
-        lastPreedit = snap.preedit ?? ""
-        let rimeCandidates = engine.allCandidates()
-        let rimeTexts = rimeCandidates.map(\.text)
-        let rimeComments = rimeCandidates.map(\.comment)
-        // date / time 等：插入系统时间格式候选
-        if let special = DateTimeCandidates.candidates(for: lastPreedit) {
-            specialCandidateCount = special.count
-            displayedCandidates = special + rimeTexts
-            displayedCandidateComments = Array(repeating: "", count: special.count) + rimeComments
-        } else {
-            specialCandidateCount = 0
-            displayedCandidates = rimeTexts
-            displayedCandidateComments = candidateComments(rime: rimeComments, texts: rimeTexts, preedit: lastPreedit)
-        }
-        keyboardView.updateCandidates(preedit: lastPreedit, texts: displayedCandidates, comments: displayedCandidateComments)
+        lastPreedit = paint.preedit
+        specialCandidateCount = paint.specialCount
+        displayedCandidates = paint.texts
+        displayedCandidateComments = paint.comments
+        keyboardView.updateCandidates(preedit: paint.preedit, texts: paint.texts, comments: paint.comments)
         if displayedCandidates.isEmpty {
             keyboardView.hideExpandPanel()
         } else if keyboardView.isExpandPanelVisible {
@@ -332,20 +405,10 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
     }
 
-    /// 上屏编码（与 express_editor Return / commit_raw_input 一致）
+    /// 上屏编码。引擎工作进队列，避免和正在处理的按键并发。
     private func commitRawPreedit() {
-        guard engineStarted, let snap = engine.snapshot(), snap.isComposing else { return }
-        let preedit = snap.preedit ?? ""
-        _ = engine.processKey(0xff0d, modifiers: 0)
-        if let text = engine.commitText(), !text.isEmpty {
-            insertCommittedText(text)
-            refreshCandidates()
-        } else if !preedit.isEmpty {
-            engine.clearComposition()
-            insertCommittedText(preedit)
-            refreshCandidates()
-        } else {
-            refreshCandidates()
+        enqueueWork { [weak self] in
+            self?.commitRawOnQueue()
         }
     }
 
@@ -361,20 +424,24 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         }
     }
 
-    // 上屏到宿主，并把其中的汉字记入最近字（供无编码滑选造词）
+    // 上屏到宿主。记最近字走后台，不挡主线程。
     private func insertIntoHost(_ text: String) {
-        RecentHanziStore.append(text: text)
-        if !RecentHanziStore.characters.isEmpty {
-            keyboardView.setRecentHanziAvailable(true)
-        }
         textProxy.insertText(text)
         noteTailAppend(text)
+        let copy = text
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            RecentHanziStore.append(text: copy)
+            guard !RecentHanziStore.characters.isEmpty else { return }
+            DispatchQueue.main.async {
+                self?.keyboardView.setRecentHanziAvailable(true)
+            }
+        }
     }
 
     // 空码清空：四码打完仍没有候选时清空编码
     private func applyEmptyCodeClear() {
         guard KeyboardPrefs.clearEmptyCode else { return }
-        guard engineStarted, let snap = engine.peekSnapshot(), snap.isComposing else { return }
+        guard engine.isReady, let snap = engine.peekSnapshot(), snap.isComposing else { return }
         let preedit = snap.preedit ?? ""
         guard Self.isFullFourCode(code(for: preedit)), snap.candidates.isEmpty else { return }
         guard DateTimeCandidates.candidates(for: preedit) == nil else { return }
@@ -393,56 +460,62 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         return code.allSatisfy { $0.isASCII && $0.isLetter }
     }
 
-    /// 上屏：造词模式写入词条缓冲区，否则写入宿主
+    /// 上屏：造词模式写入词条缓冲区，否则写入宿主。调用方须在引擎队列上。
     private func consumeCommit() {
-        if let text = engine.commitText(), !text.isEmpty {
-            insertCommittedText(text)
+        if !isOnEngineQueue {
+            engineQueue.async { [weak self] in self?.consumeCommit() }
+            return
         }
-        refreshCandidates()
-        reloadUserDictIfIdle()
+        if let text = engine.commitText(), !text.isEmpty {
+            performUI { self.insertCommittedText(text) }
+        }
+        publishCandidates()
+        if engine.isReady, engine.snapshot()?.isComposing == true { return }
+        startEngineOnQueue()
     }
 
-    /// 选中展示列表中的候选（含特殊 date/time）
+    /// 选中展示列表中的候选（含特殊 date/time）。真正的引擎操作在输入队列里。
     private func selectDisplayedCandidate(at index: Int) {
-        if !punctSymbols.isEmpty {
-            guard punctSymbols.indices.contains(index) else { return }
-            commitPunctuation(punctSymbols[index])
-            return
-        }
-        guard index >= 0, index < displayedCandidates.count else { return }
-        if index < specialCandidateCount {
-            let text = displayedCandidates[index]
-            engine.clearComposition()
-            insertCommittedText(text)
-            refreshCandidates()
-            return
-        }
-        let rimeIndex = index - specialCandidateCount
-        _ = engine.selectCandidateAbsolute(index: rimeIndex)
-        consumeCommit()
+        enqueue(.select(index))
     }
 }
 
 extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     func keyboardViewDidTouchKey(_ view: SystemLikeKeyboardView) {
-        // 触点落下即反馈，不等待 Rime 和候选词处理
+        // 触点落下即反馈，不等待换色、Rime 和候选词
         feedback.tap()
     }
 
     func keyboardView(_ view: SystemLikeKeyboardView, didTap key: KeyAction) {
-        handle(key: key)
+        switch key {
+        case .shift, .switchToLetters, .switchToNumbers, .switchToSymbols,
+             .command, .dismiss, .nextInputMode, .dictation, .noop:
+            handleImmediate(key)
+        case .toggleLanguage:
+            if keyboardView.isRankPanelVisible { return }
+            if keyboardView.isPickingRecentHanzi {
+                keyboardView.endPickingRecentHanzi()
+            }
+            if keyboardView.isAddWordMode {
+                keyboardView.endAddWord()
+            }
+            keyboardView.toggleLanguage()
+            enqueueKey(key)
+        default:
+            enqueueKey(key)
+        }
     }
 
     func keyboardViewDidBeginDeleteRepeat(_ view: SystemLikeKeyboardView) {
         // 按下时已删过；此处只启动连删节奏（先进一拍再定时）
         feedback.lightTap()
-        handleDelete()
+        enqueueRepeatDelete()
         deleteRepeatCount = 0
         deleteTimer?.invalidate()
         let timer = Timer(timeInterval: 0.085, repeats: true) { [weak self] _ in
             guard let self else { return }
             self.deleteRepeatCount += 1
-            self.handleDelete()
+            self.enqueueRepeatDelete()
             self.feedback.lightTap()
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -453,6 +526,29 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         deleteTimer?.invalidate()
         deleteTimer = nil
         deleteRepeatCount = 0
+        dropQueuedRepeatDeletes()
+    }
+
+    private func enqueueRepeatDelete() {
+        repeatDeletesQueued += 1
+        enqueueKey(.delete)
+    }
+
+    /// 从队列尾丢掉还没开始的连删，按下时的那一次删除留着
+    private func dropQueuedRepeatDeletes() {
+        var drops = repeatDeletesQueued
+        repeatDeletesQueued = 0
+        guard drops > 0 else { return }
+        var kept: [InputJob] = []
+        kept.reserveCapacity(inputJobs.count)
+        for job in inputJobs.reversed() {
+            if drops > 0, case .key(.delete, _, _) = job {
+                drops -= 1
+                continue
+            }
+            kept.append(job)
+        }
+        inputJobs = kept.reversed()
     }
 
     func keyboardView(_ view: SystemLikeKeyboardView, didChangeContentHeight height: CGFloat) {
@@ -468,37 +564,13 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     func keyboardView(_ view: SystemLikeKeyboardView, didMoveCursorBy offset: Int) {
         if keyboardView.isPickingRecentHanzi { return }
-        // 有未上屏编码时先清空，再移光标
-        if engineStarted, let snap = engine.snapshot(), snap.isComposing {
-            engine.clearComposition()
-            refreshCandidates()
-        }
-        textProxy.adjustTextPosition(by: offset)
-        caretTail = ""
         feedback.cursorStep()
+        enqueue(.cursor(offset))
     }
 
-    private func handle(key: KeyAction) {
-        // 排序盖住按键区时不改当前编码。
+    private func handleImmediate(_ key: KeyAction) {
         if keyboardView.isRankPanelVisible { return }
-        // 引擎后台启动中：五笔字母等先排队，键面照常弹出
-        if !isFlushingPendingKeys, shouldBufferKeyWhileEngineStarting(key) {
-            pendingKeysWhileStarting.append(key)
-            return
-        }
-        if keyboardView.isPickingRecentHanzi {
-            handleKeyWhilePickingHanzi(key)
-            return
-        }
         switch key {
-        case .character(let text):
-            handleCharacter(text)
-        case .space:
-            handleSpace()
-        case .returnKey:
-            handleReturn()
-        case .delete:
-            handleDelete()
         case .shift:
             keyboardView.toggleShift()
         case .switchToLetters:
@@ -507,141 +579,290 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             keyboardView.setPage(.numbers)
         case .switchToSymbols:
             keyboardView.setPage(.symbols)
-        case .toggleLanguage:
-            if keyboardView.isPickingRecentHanzi {
-                keyboardView.endPickingRecentHanzi()
-            }
-            if keyboardView.isAddWordMode {
-                keyboardView.endAddWord()
-            }
-            if engineStarted, let snap = engine.snapshot(), snap.isComposing {
-                engine.clearComposition()
-            }
-            keyboardView.toggleLanguage()
-            refreshCandidates()
         case .nextInputMode:
-            // 触摸全程已走 handleInputModeList，这里不会被点到
             break
         case .dismiss:
             dismissKeyboard()
-        case .tab:
-            if sendCommandModifiedKey(0xff09) { break }
-            textProxy.insertText("\t")
         case .command:
             keyboardView.toggleCommand()
         case .dictation, .noop:
-            // 听写无公开 API；空键仅占位对齐系统布局
+            break
+        default:
+            enqueueKey(key)
+        }
+    }
+
+    private var isOnEngineQueue: Bool {
+        DispatchQueue.getSpecific(key: Self.engineQueueToken) == 1
+    }
+
+    private func performUI(_ op: @escaping () -> Void) {
+        if collectingUI {
+            pendingUI.append(op)
+        } else if Thread.isMainThread {
+            op()
+        } else {
+            DispatchQueue.main.async(execute: op)
+        }
+    }
+
+    private func enqueueKey(_ key: KeyAction) {
+        let consumes = consumesCommand(key)
+        let command = consumes && keyboardView.isCommandLatched
+        if command {
+            keyboardView.clearCommandLatch()
+        }
+        enqueue(.key(key, command: command, rankVisible: keyboardView.isRankPanelVisible))
+    }
+
+    private func consumesCommand(_ key: KeyAction) -> Bool {
+        switch key {
+        case .character, .space, .returnKey, .delete, .tab:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func enqueue(_ job: InputJob) {
+        inputJobs.append(job)
+        pumpInputs()
+    }
+
+    private func enqueueWork(_ work: @escaping () -> Void) {
+        enqueue(.work(work))
+    }
+
+    private func pumpInputs() {
+        guard !inputBusy, !inputJobs.isEmpty else { return }
+        let job = inputJobs.removeFirst()
+        let flags = captureFlags(for: job)
+        inputBusy = true
+        engineQueue.async { [weak self] in
+            guard let self else { return }
+            self.collectingUI = true
+            self.perform(job, flags: flags)
+            let ops = self.pendingUI
+            self.pendingUI.removeAll()
+            self.collectingUI = false
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                ops.forEach { $0() }
+                self.inputBusy = false
+                self.pumpInputs()
+            }
+        }
+    }
+
+    private func captureFlags(for job: InputJob) -> InputFlags {
+        var flags = InputFlags()
+        flags.rankVisible = keyboardView.isRankPanelVisible
+        flags.picking = keyboardView.isPickingRecentHanzi
+        flags.addWord = keyboardView.isAddWordMode
+        flags.editingCode = keyboardView.isEditingAddWordCode
+        flags.english = keyboardView.isEnglishMode
+        flags.upper = keyboardView.isUppercaseChordActive
+        flags.onSymbolPage = keyboardView.page == .numbers || keyboardView.page == .symbols
+        flags.onNumberPage = keyboardView.page == .numbers
+        flags.punct = punctSymbols
+        flags.displayed = displayedCandidates
+        flags.specialCount = specialCandidateCount
+        if case .key(let key, let command, let rankVisible) = job {
+            flags.command = command
+            flags.rankVisible = rankVisible
+            if case .character(let text) = key,
+               !flags.english,
+               PunctuationPrefs.item(for: text) != nil {
+                flags.context = contextBeforeCaret(limit: 2)
+            }
+        }
+        return flags
+    }
+
+    private func perform(_ job: InputJob, flags: InputFlags) {
+        switch job {
+        case .key(let key, _, _):
+            resolveQueuedKey(key, flags: flags)
+        case .cursor(let offset):
+            resolveCursor(offset, flags: flags)
+        case .select(let index):
+            resolveSelect(index, flags: flags)
+        case .work(let work):
+            work()
+        }
+    }
+
+    private func resolveQueuedKey(_ key: KeyAction, flags: InputFlags) {
+        if flags.rankVisible { return }
+        if shouldBufferKeyWhileEngineStarting(key, flags: flags) {
+            pendingRimeKeys.append((key, flags))
+            return
+        }
+        if flags.picking {
+            performUI { self.handleKeyWhilePickingHanzi(key) }
+            return
+        }
+        switch key {
+        case .character(let text):
+            handleCharacter(text, flags: flags)
+        case .space:
+            handleSpace(flags: flags)
+        case .returnKey:
+            handleReturn(flags: flags)
+        case .delete:
+            handleDelete(flags: flags)
+        case .toggleLanguage:
+            if engine.isReady, engine.snapshot()?.isComposing == true {
+                engine.clearComposition()
+            }
+            publishCandidates()
+        case .tab:
+            if flags.command {
+                _ = sendCommandModifiedKey(0xff09, flags: flags)
+                return
+            }
+            performUI { self.textProxy.insertText("\t") }
+        default:
             break
         }
     }
 
-    // Command 闩住时把这一记交给 Rime，不上屏原字符。返回是否已作为修饰键处理
-    private func sendCommandModifiedKey(_ code: Int32) -> Bool {
-        guard keyboardView.isCommandLatched else { return false }
-        // librime 里 macOS Command 对应 Super
+    private func resolveCursor(_ offset: Int, flags: InputFlags) {
+        if flags.picking { return }
+        if engine.isReady, engine.snapshot()?.isComposing == true {
+            engine.clearComposition()
+            publishCandidates()
+        }
+        performUI {
+            self.textProxy.adjustTextPosition(by: offset)
+            self.caretTail = ""
+        }
+    }
+
+    private func resolveSelect(_ index: Int, flags: InputFlags) {
+        if flags.rankVisible { return }
+        if !flags.punct.isEmpty {
+            guard flags.punct.indices.contains(index) else { return }
+            let symbol = flags.punct[index]
+            performUI { self.commitPunctuation(symbol) }
+            return
+        }
+        guard engine.isReady, index >= 0, index < flags.displayed.count else { return }
+        if index < flags.specialCount {
+            let text = flags.displayed[index]
+            engine.clearComposition()
+            performUI { self.insertCommittedText(text) }
+            publishCandidates()
+            return
+        }
+        let rimeIndex = index - flags.specialCount
+        _ = engine.selectCandidateAbsolute(index: rimeIndex)
+        consumeCommit()
+    }
+
+    // Command 闩住时把这一记交给 Rime，不上屏原字符。闩已在入队时清掉。
+    private func sendCommandModifiedKey(_ code: Int32, flags: InputFlags) -> Bool {
+        guard flags.command else { return false }
         var mask: Int32 = 1 << 26
-        if keyboardView.isUppercaseChordActive {
+        if flags.upper {
             mask |= 1
         }
-        keyboardView.clearCommandLatch()
-        guard engineStarted else { return true }
+        guard engine.isReady else { return true }
         _ = engine.processKey(code, modifiers: mask)
         consumeCommit()
         return true
     }
 
-    private func handleCharacter(_ text: String) {
-        if keyboardView.isCommandLatched {
-            guard let scalar = text.unicodeScalars.first else {
-                keyboardView.clearCommandLatch()
-                return
-            }
+    private func handleCharacter(_ text: String, flags: InputFlags) {
+        if flags.command {
+            guard let scalar = text.unicodeScalars.first else { return }
             var code = Int32(scalar.value)
             if (65...90).contains(code) { code += 32 }
             if scalar.isASCII, code >= 32, code < 127 {
-                _ = sendCommandModifiedKey(code)
-            } else {
-                keyboardView.clearCommandLatch()
+                _ = sendCommandModifiedKey(code, flags: flags)
             }
             return
         }
-        if !punctSymbols.isEmpty {
-            handleCharacterWhileChoosingPunctuation(text)
+        if !flags.punct.isEmpty {
+            handleCharacterWhileChoosingPunctuation(text, flags: flags)
             return
         }
-        let onNumOrSym = keyboardView.page == .numbers || keyboardView.page == .symbols
+        let onNumOrSym = flags.onSymbolPage
         let isDigit = text.count == 1 && text.unicodeScalars.first.map { CharacterSet.decimalDigits.contains($0) } == true
         // 造词改编码：字母直接写入编码（最多 4 位），不进 Rime
-        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
-            clearCompositionIfNeeded()
-            keyboardView.appendAddWordCode(text)
+        if flags.addWord, flags.editingCode {
+            clearCompositionOnQueue()
+            performUI { self.keyboardView.appendAddWordCode(text) }
             return
         }
         // 英文模式：直出，不走 Rime
-        if keyboardView.isEnglishMode {
-            if keyboardView.isAddWordMode {
-                keyboardView.appendAddWordText(text)
-            } else {
-                insertIntoHost(text)
-            }
-            // 开关打开时，数字、标点和符号上屏后回字母。
-            if onNumOrSym {
-                scheduleReturnToLetters()
+        if flags.english {
+            performUI {
+                if self.keyboardView.isAddWordMode {
+                    self.keyboardView.appendAddWordText(text)
+                } else {
+                    self.insertIntoHost(text)
+                }
+                if onNumOrSym {
+                    self.scheduleReturnToLetters()
+                }
             }
             return
         }
         // 123 / 符号页的数字：必须直出。
-        // Rime 有菜单时 1–9 会选候选；无菜单时五笔也不收数字码，等于被吞掉。
         if onNumOrSym, isDigit {
-            if engineStarted, let snap = engine.snapshot(), snap.isComposing {
+            if engine.isReady, engine.snapshot()?.isComposing == true {
                 engine.clearComposition()
-                refreshCandidates()
+                publishCandidates()
             }
-            insertCommittedText(text)
-            scheduleReturnToLetters()
+            performUI {
+                self.insertCommittedText(text)
+                self.scheduleReturnToLetters()
+            }
             return
         }
-        // 中文 + Shift/Caps：大写字母直接上屏（Rime good_old_caps / 物理键 Shift+字母常见行为）
-        // 软键盘不产生 XK_Shift，由 IME 层模拟「大写直出」
-        if keyboardView.isUppercaseChordActive,
+        // 中文 + Shift/Caps：大写字母直接上屏
+        if flags.upper,
            let scalar = text.unicodeScalars.first,
            (65...90).contains(Int(scalar.value)) || (97...122).contains(Int(scalar.value)) {
             let upper = text.uppercased()
-            if engineStarted, let snap = engine.snapshot(), snap.isComposing {
+            if engine.isReady, engine.snapshot()?.isComposing == true {
                 engine.clearComposition()
-                refreshCandidates()
+                publishCandidates()
             }
-            if keyboardView.isAddWordMode {
-                keyboardView.appendAddWordText(upper)
-            } else {
-                insertIntoHost(upper)
-            }
-            if onNumOrSym {
-                scheduleReturnToLetters()
+            performUI {
+                if self.keyboardView.isAddWordMode {
+                    self.keyboardView.appendAddWordText(upper)
+                } else {
+                    self.insertIntoHost(upper)
+                }
+                if onNumOrSym {
+                    self.scheduleReturnToLetters()
+                }
             }
             return
         }
-        // 未组字时标点按设置上屏，默认直接写入第一项；组字中仍交给 Rime，避免打断选词。
-        // 设为候选列表的多项标点先留在当前页，等选完再回字母。
-        if shouldApplyPunctuation(text) {
-            applyPunctuation(text)
+        // 未组字时标点按设置上屏；组字中仍交给 Rime。
+        if shouldApplyPunctuation(text, flags: flags) {
+            let context = flags.context
+            performUI { self.applyPunctuation(text, context: context) }
             return
         }
-        // 中文：字母交给 Rime；数字页上未列入标点表的符号仍直接送入
-        guard engineStarted else {
-            if keyboardView.isAddWordMode {
-                keyboardView.appendAddWordText(text)
-            } else {
-                insertIntoHost(text)
-            }
-            if onNumOrSym {
-                scheduleReturnToLetters()
+        guard engine.isReady else {
+            performUI {
+                if self.keyboardView.isAddWordMode {
+                    self.keyboardView.appendAddWordText(text)
+                } else {
+                    self.insertIntoHost(text)
+                }
+                if onNumOrSym {
+                    self.scheduleReturnToLetters()
+                }
             }
             return
         }
         guard let scalar = text.unicodeScalars.first else { return }
         var code = Int32(scalar.value)
-        // 未按 Shift 时大写键面仍按小写五笔码送入
         if (65...90).contains(code) {
             code += 32
         }
@@ -650,47 +871,52 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             applyEmptyCodeClear()
             consumeCommit()
             if onNumOrSym {
-                scheduleReturnToLetters()
+                performUI { self.scheduleReturnToLetters() }
             }
             return
         }
-        // 非 ASCII（如 € £ ¥）直接上屏
-        if keyboardView.isAddWordMode {
-            keyboardView.appendAddWordText(text)
-        } else {
-            insertIntoHost(text)
-        }
-        if onNumOrSym {
-            scheduleReturnToLetters()
+        performUI {
+            if self.keyboardView.isAddWordMode {
+                self.keyboardView.appendAddWordText(text)
+            } else {
+                self.insertIntoHost(text)
+            }
+            if onNumOrSym {
+                self.scheduleReturnToLetters()
+            }
         }
     }
 
     // 标点候选开着时：数字选对应项，再按标点则换成这一颗，其它键先关掉再按原逻辑处理。
-    private func handleCharacterWhileChoosingPunctuation(_ text: String) {
-        if text.count == 1, let n = Int(text), (1...9).contains(n), punctSymbols.indices.contains(n - 1) {
-            commitPunctuation(punctSymbols[n - 1])
+    private func handleCharacterWhileChoosingPunctuation(_ text: String, flags: InputFlags) {
+        if text.count == 1, let n = Int(text), (1...9).contains(n), flags.punct.indices.contains(n - 1) {
+            let symbol = flags.punct[n - 1]
+            performUI { self.commitPunctuation(symbol) }
             return
         }
-        if shouldApplyPunctuation(text) {
-            applyPunctuation(text)
+        if shouldApplyPunctuation(text, flags: flags) {
+            let context = flags.context
+            performUI { self.applyPunctuation(text, context: context) }
             return
         }
-        punctSymbols = []
-        handleCharacter(text)
+        performUI { self.punctSymbols = [] }
+        var cleared = flags
+        cleared.punct = []
+        handleCharacter(text, flags: cleared)
     }
 
-    private func shouldApplyPunctuation(_ text: String) -> Bool {
-        guard !keyboardView.isEnglishMode, PunctuationPrefs.item(for: text) != nil else { return false }
-        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode { return false }
-        if engineStarted, engine.snapshot()?.isComposing == true { return false }
+    private func shouldApplyPunctuation(_ text: String, flags: InputFlags) -> Bool {
+        guard !flags.english, PunctuationPrefs.item(for: text) != nil else { return false }
+        if flags.addWord, flags.editingCode { return false }
+        if engine.isReady, engine.snapshot()?.isComposing == true { return false }
         return true
     }
 
-    private func applyPunctuation(_ key: String) {
+    private func applyPunctuation(_ key: String, context: String? = nil) {
         let symbols = PunctuationPrefs.symbols(for: key)
         let mode = PunctuationPrefs.mode(for: key)
         // 数字后的半角标点直接上屏，不走候选列表。
-        if let decision = halfWidthPunctuationDecision(primary: symbols.first ?? key) {
+        if let decision = halfWidthPunctuationDecision(primary: symbols.first ?? key, prefix: context) {
             commitPunctuation(
                 decision.text,
                 replacingPrevious: decision.replacePrevious,
@@ -700,7 +926,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
         // 造词面板占着候选栏，多项也直接写入第一项。
         if mode == .direct || keyboardView.isAddWordMode {
-            commitPunctuation(symbols.first ?? key)
+            commitPunctuation(quotePair.directSymbol(key: key, symbols: symbols))
             return
         }
         showPunctuation(symbols)
@@ -749,14 +975,14 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     // 紧挨着数字时，第一次上屏半角；再按一次，把这个半角换回中文标点。
     // 句号是「.」，逗号是「,」，冒号是「:」。
-    private func halfWidthPunctuationDecision(primary: String) -> PunctuationCommit? {
+    private func halfWidthPunctuationDecision(primary: String, prefix: String?) -> PunctuationCommit? {
         let rules: [(chinese: String, ascii: String)] = [
             ("。", "."),
             ("，", ","),
             ("：", ":")
         ]
         guard let rule = rules.first(where: { $0.chinese == primary }) else { return nil }
-        guard let prefix = contextBeforeCaret(limit: 2), let last = prefix.last else { return nil }
+        guard let prefix, let last = prefix.last else { return nil }
         if isPlainDigit(last) {
             return PunctuationCommit(text: rule.ascii, replacePrevious: false)
         }
@@ -844,95 +1070,119 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
     }
 
-    /// 有未上屏编码时清空，避免与造词改码冲突
-    private func clearCompositionIfNeeded() {
-        guard engineStarted, let snap = engine.snapshot(), snap.isComposing else { return }
+    /// 有未上屏编码时清空，避免与造词改码冲突。须在引擎队列上调用。
+    private func clearCompositionOnQueue() {
+        guard engine.isReady, engine.snapshot()?.isComposing == true else { return }
         engine.clearComposition()
-        refreshCandidates()
+        publishCandidates()
     }
 
-    private func handleSpace() {
-        if sendCommandModifiedKey(0x20) { return }
-        if !punctSymbols.isEmpty {
-            commitPunctuation(punctSymbols[0])
+    private func clearCompositionIfNeeded() {
+        enqueueWork { [weak self] in
+            self?.clearCompositionOnQueue()
+        }
+    }
+
+    private func handleSpace(flags: InputFlags) {
+        if sendCommandModifiedKey(0x20, flags: flags) { return }
+        if !flags.punct.isEmpty {
+            let symbol = flags.punct[0]
+            performUI { self.commitPunctuation(symbol) }
             return
         }
-        // 改编码时忽略空格
-        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
-            return
-        }
-        if keyboardView.isEnglishMode {
-            if keyboardView.isAddWordMode {
-                keyboardView.appendAddWordText(" ")
-            } else {
-                insertIntoHost(" ")
+        if flags.addWord, flags.editingCode { return }
+        if flags.english {
+            performUI {
+                if self.keyboardView.isAddWordMode {
+                    self.keyboardView.appendAddWordText(" ")
+                } else {
+                    self.insertIntoHost(" ")
+                }
             }
             return
         }
-        if engineStarted, let snap = engine.snapshot(), snap.isComposing {
-            // 有 date/time 等特殊候选时，空格选第一项
-            if specialCandidateCount > 0, !displayedCandidates.isEmpty {
-                selectDisplayedCandidate(at: 0)
+        if engine.isReady, engine.snapshot()?.isComposing == true {
+            if flags.specialCount > 0, !flags.displayed.isEmpty {
+                resolveSelect(0, flags: flags)
                 return
             }
             _ = engine.processKey(0x20, modifiers: 0)
             consumeCommit()
-        } else if keyboardView.isAddWordMode {
-            keyboardView.appendAddWordText(" ")
+        } else if flags.addWord {
+            performUI { self.keyboardView.appendAddWordText(" ") }
         } else {
-            insertIntoHost(" ")
+            performUI { self.insertIntoHost(" ") }
         }
     }
 
-    private func handleReturn() {
-        if sendCommandModifiedKey(0xff0d) { return }
-        if !punctSymbols.isEmpty {
-            punctSymbols = []
-            refreshCandidates()
+    private func handleReturn(flags: InputFlags) {
+        if sendCommandModifiedKey(0xff0d, flags: flags) { return }
+        if !flags.punct.isEmpty {
+            performUI {
+                self.punctSymbols = []
+                self.refreshCandidates()
+            }
         }
-        // 回车清码：编码中按回车只清掉编码，不上屏字母
         if KeyboardPrefs.enterClearsCode,
-           engineStarted, engine.peekSnapshot()?.isComposing == true {
+           engine.isReady, engine.peekSnapshot()?.isComposing == true {
             engine.clearComposition()
-            refreshCandidates()
+            publishCandidates()
             return
         }
-        if engineStarted, let snap = engine.snapshot(), snap.isComposing {
-            commitRawPreedit()
-        } else if keyboardView.isAddWordMode {
-            // 回车保存造词
-            saveAddWordIfPossible()
+        if engine.isReady, engine.snapshot()?.isComposing == true {
+            commitRawOnQueue()
+        } else if flags.addWord {
+            performUI { self.saveAddWordIfPossible() }
         } else {
-            insertIntoHost("\n")
+            performUI { self.insertIntoHost("\n") }
         }
     }
 
-    private func handleDelete() {
-        if sendCommandModifiedKey(0xff08) { return }
-        if !punctSymbols.isEmpty {
-            punctSymbols = []
-            refreshCandidates()
+    private func handleDelete(flags: InputFlags) {
+        if sendCommandModifiedKey(0xff08, flags: flags) { return }
+        if !flags.punct.isEmpty {
+            performUI {
+                self.punctSymbols = []
+                self.refreshCandidates()
+            }
             return
         }
-        if keyboardView.isPickingRecentHanzi {
-            keyboardView.undoRecentHanziPick()
+        if flags.picking {
+            performUI { self.keyboardView.undoRecentHanziPick() }
             return
         }
-        // 改编码时 ⌫ 删编码字符
-        if keyboardView.isAddWordMode, keyboardView.isEditingAddWordCode {
-            clearCompositionIfNeeded()
-            keyboardView.deleteAddWordBackward()
+        if flags.addWord, flags.editingCode {
+            clearCompositionOnQueue()
+            performUI { self.keyboardView.deleteAddWordBackward() }
             return
         }
-        // 使用候选刷新时缓存的编码状态，避免每次回删先同步查询 Rime context
-        if engineStarted, !lastPreedit.isEmpty {
+        let composing = engine.isReady && !(engine.snapshot()?.preedit ?? "").isEmpty
+        if composing {
             _ = engine.processKey(0xff08, modifiers: 0)
             consumeCommit()
-        } else if keyboardView.isAddWordMode {
-            keyboardView.deleteAddWordBackward()
+        } else if flags.addWord {
+            performUI { self.keyboardView.deleteAddWordBackward() }
         } else {
-            textProxy.deleteBackward()
-            noteTailDeleteBackward()
+            performUI {
+                self.textProxy.deleteBackward()
+                self.noteTailDeleteBackward()
+            }
+        }
+    }
+
+    private func commitRawOnQueue() {
+        guard engine.isReady, let snap = engine.snapshot(), snap.isComposing else { return }
+        let preedit = snap.preedit ?? ""
+        _ = engine.processKey(0xff0d, modifiers: 0)
+        if let text = engine.commitText(), !text.isEmpty {
+            performUI { self.insertCommittedText(text) }
+            publishCandidates()
+        } else if !preedit.isEmpty {
+            engine.clearComposition()
+            performUI { self.insertCommittedText(preedit) }
+            publishCandidates()
+        } else {
+            publishCandidates()
         }
     }
 }
@@ -941,7 +1191,6 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     func keyboardView(_ view: SystemLikeKeyboardView, didSelectCandidate index: Int) {
         if view.isRankPanelVisible { return }
         feedback.tap()
-        guard engineStarted else { return }
         selectDisplayedCandidate(at: index)
     }
 
@@ -963,7 +1212,6 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
     func keyboardView(_ view: SystemLikeKeyboardView, didSelectExpandedCandidate index: Int) {
         if view.isRankPanelVisible { return }
         feedback.tap()
-        guard engineStarted else { return }
         keyboardView.hideExpandPanel()
         selectDisplayedCandidate(at: index)
     }
@@ -973,7 +1221,6 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         feedback.tap()
         // 有候选：点首位编码与点首候选一样上屏；无候选：点编码才上屏编码本身
         if !displayedCandidates.isEmpty {
-            guard engineStarted else { return }
             selectDisplayedCandidate(at: 0)
         } else {
             commitRawPreedit()
@@ -997,17 +1244,20 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
 
     /// 用当前编码进造词；有首候选则作词条初值
     private func startAddWordFromCurrentContext() {
-        let code = lastPreedit.lowercased()
-        guard !code.isEmpty else { return }
-        var initialWord = ""
-        if engineStarted, let snap = engine.snapshot(), let first = snap.candidates.first {
-            initialWord = first.text
-        } else if engineStarted {
-            initialWord = engine.allCandidateTexts().first ?? ""
+        let fallback = lastPreedit.lowercased()
+        enqueueWork { [weak self] in
+            guard let self else { return }
+            let snap = self.engine.isReady ? self.engine.snapshot() : nil
+            let code = (snap?.preedit ?? fallback).lowercased()
+            guard !code.isEmpty else { return }
+            let initialWord = snap?.candidates.first?.text
+                ?? (self.engine.isReady ? (self.engine.allCandidateTexts().first ?? "") : "")
+            self.engine.clearComposition()
+            self.publishCandidates()
+            self.performUI {
+                self.keyboardView.beginAddWord(code: code, text: initialWord)
+            }
         }
-        engine.clearComposition()
-        refreshCandidates()
-        keyboardView.beginAddWord(code: code, text: initialWord)
     }
 
     func keyboardViewDidFinishPickingHanzi(_ view: SystemLikeKeyboardView, text: String) {
@@ -1025,9 +1275,12 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
 
     func keyboardViewDidCancelAddWord(_ view: SystemLikeKeyboardView) {
         feedback.tap()
-        engine.clearComposition()
-        keyboardView.endAddWord()
-        refreshCandidates()
+        enqueueWork { [weak self] in
+            guard let self else { return }
+            self.engine.clearComposition()
+            self.publishCandidates()
+            self.performUI { self.keyboardView.endAddWord() }
+        }
     }
 
     func keyboardViewDidSaveAddWord(_ view: SystemLikeKeyboardView) {
@@ -1073,8 +1326,15 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
             return
         }
         sameCodeLookup = code
-        let entries = (engineStarted && !code.isEmpty) ? engine.lookupTexts(forCode: code) : []
-        view.setSameCodeEntries(entries, highlight: view.addWordText, visible: !code.isEmpty)
+        let highlight = view.addWordText
+        enqueueWork { [weak self] in
+            guard let self else { return }
+            let entries = (self.engine.isReady && !code.isEmpty) ? self.engine.lookupTexts(forCode: code) : []
+            self.performUI {
+                guard self.sameCodeLookup == code else { return }
+                self.keyboardView.setSameCodeEntries(entries, highlight: highlight, visible: !code.isEmpty)
+            }
+        }
     }
 
     // 两个及以上五笔候选才排序。标点、日期时间和拼音反查的顺序不由权重决定。
@@ -1208,25 +1468,28 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         rankRows = []
         rankPreedit = ""
         keyboardView.hideRankPanel()
-        if shouldReload {
-            let ok = engine.redeploy()
-            _ = UserDictWriter.consumeNeedsDeploy()
-            if !ok {
-                UserDictWriter.markNeedsDeploy()
+        enqueueWork { [weak self] in
+            guard let self else { return }
+            if shouldReload {
+                let ok = self.engine.redeploy()
+                _ = UserDictWriter.consumeNeedsDeploy()
+                if !ok {
+                    UserDictWriter.markNeedsDeploy()
+                }
+                self.engine.clearComposition()
+                self.restoreComposition(code)
             }
-            engine.clearComposition()
-            restoreComposition(code)
+            if syncUserDict {
+                UserDictAutoSync.noteLocalEdit()
+            }
+            self.publishCandidates()
+            self.performUI { self.rankFinishing = false }
         }
-        if syncUserDict {
-            UserDictAutoSync.noteLocalEdit()
-        }
-        refreshCandidates()
-        rankFinishing = false
     }
 
-    // 部署会重建会话，把排序前的编码重新输进去。
+    // 部署会重建会话，把排序前的编码重新输进去。须在引擎队列上调用。
     private func restoreComposition(_ preedit: String) {
-        guard engineStarted else { return }
+        guard engine.isReady else { return }
         for scalar in preedit.unicodeScalars {
             let value = Int32(scalar.value)
             guard (0x20...0x7E).contains(value) else { continue }
@@ -1238,23 +1501,21 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         let code = keyboardView.addWordCode
         let text = keyboardView.addWordText
         guard !code.isEmpty, !text.isEmpty else { return }
-        do {
-            try UserDictWriter.addEntry(UserDictEntry(code: code, text: text))
-            // 写库后立刻部署并重建会话，新词马上参与候选
-            let ok = engine.redeploy()
-            _ = UserDictWriter.consumeNeedsDeploy()
-            engine.clearComposition()
-            keyboardView.endAddWord()
-            refreshCandidates()
-            if !ok {
-                // 部署失败时下次出现再试
+        enqueueWork { [weak self] in
+            guard let self else { return }
+            do {
+                try UserDictWriter.addEntry(UserDictEntry(code: code, text: text))
+                let ok = self.engine.redeploy()
+                _ = UserDictWriter.consumeNeedsDeploy()
+                if !ok {
+                    UserDictWriter.markNeedsDeploy()
+                }
+            } catch {
                 UserDictWriter.markNeedsDeploy()
             }
-        } catch {
-            UserDictWriter.markNeedsDeploy()
-            engine.clearComposition()
-            keyboardView.endAddWord()
-            refreshCandidates()
+            self.engine.clearComposition()
+            self.publishCandidates()
+            self.performUI { self.keyboardView.endAddWord() }
         }
     }
 }
@@ -1273,12 +1534,15 @@ private struct RankEdit {
 enum RecentHanziStore {
     static let capacity = 32
     private static let key = "keyboard.recentHanzi"
+    private static let lock = NSLock()
 
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: AppGroupPaths.appGroupId) ?? .standard
     }
 
     static var characters: [Character] {
+        lock.lock()
+        defer { lock.unlock() }
         let stored = defaults.string(forKey: key) ?? ""
         return Array(stored.filter(WubiDictEncoder.isChineseHanzi).suffix(capacity))
     }
@@ -1286,7 +1550,10 @@ enum RecentHanziStore {
     // 按上屏顺序追加，超出容量时丢掉最旧的
     static func append(text: String) {
         guard !text.isEmpty else { return }
-        var chars = characters
+        lock.lock()
+        defer { lock.unlock() }
+        let stored = defaults.string(forKey: key) ?? ""
+        var chars = Array(stored.filter(WubiDictEncoder.isChineseHanzi).suffix(capacity))
         var changed = false
         for ch in text where WubiDictEncoder.isChineseHanzi(ch) {
             chars.append(ch)

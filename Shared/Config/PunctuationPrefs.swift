@@ -2,6 +2,7 @@ import Foundation
 
 /// 标点由键盘自己处理，不走 Rime 的标点表。
 /// 符号内容与 macOS half_shape 的常用项一致；默认全部直接上屏第一项。
+/// 双引号和单引号除外：直接上屏时第一次出前引号，第二次出后引号，然后交替。
 enum PunctuationPrefs {
     enum Mode: String, CaseIterable {
         case direct
@@ -111,5 +112,23 @@ enum PunctuationPrefs {
 
     private static var defaults: UserDefaults {
         UserDefaults(suiteName: AppGroupPaths.appGroupId) ?? .standard
+    }
+
+    /// 记住引号下一次该出前还是后。键盘收起后再打开，从前往引号开始。
+    struct PairState {
+        private var closingNext: [String: Bool] = [:]
+
+        mutating func reset() {
+            closingNext.removeAll()
+        }
+
+        /// 直接上屏用的符号。引号、单引号在两项之间交替，其它键仍是第一项。
+        mutating func directSymbol(key: String, symbols: [String]) -> String {
+            let primary = symbols.first ?? key
+            guard symbols.count >= 2, key == "\"" || key == "'" else { return primary }
+            let closing = closingNext[key] == true
+            closingNext[key] = !closing
+            return closing ? symbols[1] : primary
+        }
     }
 }

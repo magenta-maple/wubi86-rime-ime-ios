@@ -14,7 +14,7 @@ struct PunctuationSettingsSections: View {
         } header: {
             Text("标点符号")
         } footer: {
-            Text("输出内容和输出方式都会回到默认：每键直接上屏第一项。多项用空格分开，例如「% ％ ° ℃」。默认直接上屏；可选候选列表后空格、点选上屏。多个候选时，点候选栏「排序」拖动调整，只改被拖动那一条的权重，幅度为 5 或 10。")
+            Text("输出内容和输出方式都会回到默认：每键直接上屏第一项。引号和单引号第一次出前引号，第二次出后引号。多项用空格分开，例如「% ％ ° ℃」。默认直接上屏；可选候选列表后空格、点选上屏。多个候选时，点候选栏「排序」拖动调整，只改被拖动那一条的权重，幅度为 5 或 10。")
         }
         .confirmationDialog("恢复默认标点？", isPresented: $confirmRestore, titleVisibility: .visible) {
             Button("恢复默认", role: .destructive) {

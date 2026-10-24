@@ -5,14 +5,9 @@ struct CloudSyncSettingsView: View {
     @State private var baseURL = WubiCloudConfig.baseURL
     @State private var email = WubiCloudConfig.userInfo?.email ?? ""
     @State private var password = ""
-    @State private var nickname = ""
-    @State private var confirmPassword = ""
-    @State private var isRegisterMode = false
     @State private var isBusy = false
     @State private var tip: String?
     @State private var tipIsError = false
-    // 注册结果用弹窗，避免键盘挡住列表底部 tip。
-    @State private var registerAlertMessage: String?
     @State private var avatarURL = ""
     // 用状态驱动登录区，避免退出后仍读到尚未刷新的 UserDefaults。
     @State private var account: WubiCloudUserInfo? = WubiCloudConfig.userInfo
@@ -65,42 +60,6 @@ struct CloudSyncSettingsView: View {
                         tipIsError = false
                     }
                 }
-            } else if isRegisterMode {
-                Section {
-                    TextField("昵称", text: $nickname)
-                        .textContentType(.nickname)
-                    TextField("邮箱", text: $email)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.emailAddress)
-                        .textContentType(.username)
-                    SecureField("密码", text: $password)
-                        .textContentType(.newPassword)
-                    SecureField("确认密码", text: $confirmPassword)
-                        .textContentType(.newPassword)
-                    Button {
-                        Task { await register() }
-                    } label: {
-                        if isBusy {
-                            HStack {
-                                ProgressView()
-                                Text("注册中…")
-                            }
-                        } else {
-                            Text("注册")
-                        }
-                    }
-                    .disabled(isBusy)
-                    Button("已有账号？去登录") {
-                        isRegisterMode = false
-                        tip = nil
-                        confirmPassword = ""
-                    }
-                } header: {
-                    Text("注册")
-                } footer: {
-                    Text("iOS 注册无需邀请码。注册后请查收验证邮件，完成验证后再登录。")
-                }
             } else {
                 Section {
                     TextField("邮箱", text: $email)
@@ -123,15 +82,28 @@ struct CloudSyncSettingsView: View {
                         }
                     }
                     .disabled(isBusy)
-                    Button("没有账号？注册") {
-                        isRegisterMode = true
-                        tip = nil
-                    }
                 } header: {
                     Text("登录")
                 } footer: {
-                    Text("portal-go JWT 鉴权。若曾用旧版登录，请重新登录一次。账号：https://kylebing.cn/wubi/manager")
+                    Text("账号需在浏览器中使用邀请码注册；注册并验证邮箱后，在此登录。")
                 }
+            }
+
+            Section {
+                if let url = WubiCloudConfig.registerURL {
+                    Link(destination: url) {
+                        Label("在浏览器中使用邀请码注册", systemImage: "safari")
+                    }
+                }
+                if let url = WubiCloudConfig.registerApplyURL {
+                    Link(destination: url) {
+                        Label("在浏览器中申请注册", systemImage: "envelope")
+                    }
+                }
+            } header: {
+                Text("注册账号")
+            } footer: {
+                Text("付费用户可先提交申请，审核通过后将收到邀请码邮件；已有邀请码可直接打开注册页。")
             }
 
             if let tip {
@@ -143,14 +115,6 @@ struct CloudSyncSettingsView: View {
         }
         .navigationTitle("同步账号")
         .navigationBarTitleDisplayMode(.inline)
-        .alert("注册", isPresented: Binding(
-            get: { registerAlertMessage != nil },
-            set: { if !$0 { registerAlertMessage = nil } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(registerAlertMessage ?? "")
-        }
         .onAppear {
             reloadAccount()
             Task { await reloadAvatar() }
@@ -212,46 +176,6 @@ struct CloudSyncSettingsView: View {
         } catch {
             tip = error.localizedDescription
             tipIsError = true
-        }
-    }
-
-    // App HMAC 免邀请注册；成功后切回登录并用弹窗提示去邮箱验证。
-    private func register() async {
-        let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        let nick = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !mail.isEmpty, !password.isEmpty else {
-            registerAlertMessage = "请填写邮箱和密码"
-            return
-        }
-        guard password == confirmPassword else {
-            registerAlertMessage = "两次密码不一致"
-            return
-        }
-        guard password.count >= 6 else {
-            registerAlertMessage = "密码至少 6 位"
-            return
-        }
-        saveBaseURL()
-        isBusy = true
-        tip = nil
-        defer { isBusy = false }
-        do {
-            let result = try await WubiCloudAPI.register(
-                email: mail,
-                password: password,
-                nickname: nick,
-                baseURL: baseURL
-            )
-            password = ""
-            confirmPassword = ""
-            isRegisterMode = false
-            if result.email_verified == true {
-                registerAlertMessage = "注册成功，请直接登录"
-            } else {
-                registerAlertMessage = "注册成功，请查收邮箱完成验证后再登录"
-            }
-        } catch {
-            registerAlertMessage = error.localizedDescription
         }
     }
 }

@@ -58,11 +58,6 @@ enum WubiCloudConfig {
     static let extraDictFileName = "wubi86_jidian_extra.dict.yaml"
     static let syncMaxContentLength = 40_000
 
-    /// portal-go App 免邀请注册 client 标识（安卓用 wubi86-android）
-    static let registerClient = "wubi86-ios"
-    /// 与服务端 APP_REGISTER_SECRET 一致；轮换时需同步发版
-    static let registerSecret = "01af9db4f0a8ab85ea8392509e111ff332b01710c469bd4d7001906c16594ec3"
-
     private static let baseURLKey = "wubi.cloud.baseURL"
     private static let userInfoKey = "wubi.cloud.userInfo"
     private static let lastSyncAtKey = "wubi.cloud.lastSyncAt"
@@ -91,6 +86,25 @@ enum WubiCloudConfig {
     }
 
     /// 保证末尾带 /
+    /// 管理后台根地址（由 API base 推导，用于注册申请等页面）。
+    static func managerPublicBase(fromBaseURL raw: String? = nil) -> String {
+        var base = resolveBaseURL(raw ?? baseURL)
+        if base.hasSuffix("/") { base.removeLast() }
+        if base.contains("/portal") {
+            return base.replacingOccurrences(of: "/portal", with: "/manager")
+        }
+        return base + "/wubi/manager"
+    }
+
+    /// 管理后台邀请码注册页（与 Web 一致，需有效邀请码）
+    static var registerURL: URL? {
+        URL(string: managerPublicBase() + "/#/register")
+    }
+
+    static var registerApplyURL: URL? {
+        URL(string: managerPublicBase() + "/#/register-apply")
+    }
+
     static func resolveBaseURL(_ raw: String?) -> String {
         var base = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if base.isEmpty { base = defaultBaseURL }

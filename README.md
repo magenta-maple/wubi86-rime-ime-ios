@@ -33,8 +33,7 @@ https://kylebing.cn/wubi/portal/
 ```
 
 `https://kylebing.cn/wubi/` 是说明站，接口统一在 `/wubi/portal/` 下，旧地址不再兼容。
-注册地址是 `https://kylebing.cn/wubi/manager/#/register`（管理后台 `/wubi/manager/`）。
-iOS 端可以用 App HMAC 免邀请注册，注册后按邮件完成验证再登录。
+注册在浏览器完成：邀请码注册 `https://kylebing.cn/wubi/manager/#/register`，或先提交申请 `/#/register-apply`。验证邮箱后，在 App「同步账号」登录。
 
 ## 支持页与隐私页
 

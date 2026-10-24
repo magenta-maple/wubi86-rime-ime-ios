@@ -1,13 +1,47 @@
 import UIKit
 
-/// 点击音 + 触感（跟随 App 设置：开关 / 力度）
+/// 点击音 + 触感。力度缓存在内存里，按键热路径不再读 App Group。
 final class InputFeedback {
     private var medium = UIImpactFeedbackGenerator(style: .medium)
     private var rigid = UIImpactFeedbackGenerator(style: .rigid)
     private var soft = UIImpactFeedbackGenerator(style: .soft)
+    private var cache = HapticCache()
+    private var warmTimer: Timer?
+    private var observingPrefs = false
 
     init() {
+        reloadFromPrefs()
         prepareAll()
+        observePrefsChanges()
+    }
+
+    deinit {
+        warmTimer?.invalidate()
+    }
+
+    /// 键盘可见期间反复 prepare，避免停几秒后第一下要重新唤醒马达
+    func startKeepingWarm() {
+        prepareAll()
+        warmTimer?.invalidate()
+        let timer = Timer(timeInterval: 1.5, repeats: true) { [weak self] _ in
+            self?.prepareAll()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        warmTimer = timer
+    }
+
+    func stopKeepingWarm() {
+        warmTimer?.invalidate()
+        warmTimer = nil
+    }
+
+    func reloadFromPrefs() {
+        let level = KeyboardPrefs.hapticIntensityLevel
+        cache.enabled = KeyboardPrefs.hapticEnabled
+        cache.intensity = CGFloat(KeyboardPrefs.intensity(for: level))
+        cache.rigid = level >= 3
+        // 默认「中」走系统预置瞬态，自定义强度起振更软
+        cache.preset = level == 2
     }
 
     private func prepareAll() {
@@ -17,14 +51,15 @@ final class InputFeedback {
     }
 
     func tap() {
-        if KeyboardPrefs.hapticEnabled {
-            let intensity = CGFloat(KeyboardPrefs.hapticIntensity)
-            // 触感先同步发出；重/极重用 rigid，其余用 medium
-            if KeyboardPrefs.hapticUsesRigidStyle {
-                rigid.impactOccurred(intensity: intensity)
+        if cache.enabled {
+            if cache.preset {
+                medium.impactOccurred()
+                medium.prepare()
+            } else if cache.rigid {
+                rigid.impactOccurred(intensity: cache.intensity)
                 rigid.prepare()
             } else {
-                medium.impactOccurred(intensity: intensity)
+                medium.impactOccurred(intensity: cache.intensity)
                 medium.prepare()
             }
         }
@@ -35,15 +70,66 @@ final class InputFeedback {
     }
 
     func lightTap() {
-        guard KeyboardPrefs.hapticEnabled else { return }
-        soft.impactOccurred(intensity: CGFloat(max(0.3, KeyboardPrefs.hapticIntensity * 0.55)))
+        guard cache.enabled else { return }
+        soft.impactOccurred(intensity: max(0.3, cache.intensity * 0.55))
         soft.prepare()
     }
 
     /// 空格滑移光标步进触感
     func cursorStep() {
-        guard KeyboardPrefs.hapticEnabled else { return }
-        rigid.impactOccurred(intensity: CGFloat(max(0.4, KeyboardPrefs.hapticIntensity * 0.7)))
+        guard cache.enabled else { return }
+        rigid.impactOccurred(intensity: max(0.4, cache.intensity * 0.7))
         rigid.prepare()
     }
+
+    private func observePrefsChanges() {
+        guard !observingPrefs else { return }
+        observingPrefs = true
+        Self.ensureDarwinObserver()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(prefsChanged),
+            name: .meifengHapticPrefsChanged,
+            object: nil
+        )
+    }
+
+    @objc private func prefsChanged() {
+        reloadFromPrefs()
+        prepareAll()
+    }
+
+    private static let darwinName = "cn.kylebing.wubi86rime.hapticPrefs"
+
+    private static let darwinCallback: CFNotificationCallback = { _, _, _, _, _ in
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(name: .meifengHapticPrefsChanged, object: nil)
+        }
+    }
+
+    private static var darwinInstalled = false
+
+    private static func ensureDarwinObserver() {
+        guard !darwinInstalled else { return }
+        darwinInstalled = true
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            nil,
+            darwinCallback,
+            darwinName as CFString,
+            nil,
+            .deliverImmediately
+        )
+    }
+}
+
+private struct HapticCache {
+    var enabled = true
+    var intensity: CGFloat = 0.68
+    var rigid = false
+    var preset = true
+}
+
+extension Notification.Name {
+    static let meifengHapticPrefsChanged = Notification.Name("cn.kylebing.wubi86rime.hapticPrefs")
 }
