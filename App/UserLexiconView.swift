@@ -24,21 +24,14 @@ struct UserLexiconView: View {
                 }
             }
             Section {
-                NavigationLink("云端词库") {
-                    CloudDictSyncView()
-                }
                 NavigationLink("主词库 / 自动编码") {
                     MainDictSettingsView()
                 }
                 NavigationLink("WiFi 管理词库文件") {
                     ConfigSettingsView()
                 }
-                Toggle("分组目录", isOn: Binding(
-                    get: { document.isGroupMode },
-                    set: { setGroupMode($0) }
-                ))
             } footer: {
-                Text(encodeHint + "\n关闭目录后仍按分组显示标题，保存不会删除 ## 分组行。")
+                Text(encodeHint)
             }
 
             if document.isGroupMode {
@@ -259,24 +252,6 @@ struct UserLexiconView: View {
             document.groups = [UserDictGroup(name: "")]
         }
         selectedGroupIndex = min(selectedGroupIndex, max(0, document.groups.count - 1))
-    }
-
-    private func setGroupMode(_ enabled: Bool) {
-        var doc = document
-        doc.isGroupMode = enabled
-        if enabled, doc.groups.isEmpty {
-            doc.groups = [UserDictGroup(name: "")]
-        }
-        // 关闭「分组模式」只改目录/列表界面，绝不合并组、不删 ## 行
-        do {
-            try UserDictWriter.saveActiveDocument(doc)
-            reload()
-            statusMessage = enabled
-                ? "已切换为分组目录"
-                : "已切换为词条列表（分组标题仍保留在词条上方）"
-        } catch {
-            statusMessage = error.localizedDescription
-        }
     }
 
     private func persistOrder() {

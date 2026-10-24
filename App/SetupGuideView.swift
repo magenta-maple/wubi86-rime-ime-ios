@@ -46,6 +46,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
     case lookAndFeel
     case input
     case lexicon
+    case accountSync
     case scheme
 
     var id: String { rawValue }
@@ -57,6 +58,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .lookAndFeel: return "外观与触感"
         case .input: return "输入习惯"
         case .lexicon: return "词库管理"
+        case .accountSync: return "账户同步"
         case .scheme: return "方案"
         }
     }
@@ -66,9 +68,10 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         case .inputTest: return "text.cursor"
         case .keyboardEnable: return "keyboard"
         case .lookAndFeel: return "paintpalette"
-        case .input: return "textformat"
+        case .input: return "slider.horizontal.3"
         case .lexicon: return "book"
-        case .scheme: return "arrow.counterclockwise"
+        case .accountSync: return "person.icloud"
+        case .scheme: return "square.grid.2x2"
         }
     }
 }
@@ -266,6 +269,8 @@ struct SetupGuideView: View {
             InputBehaviorSettingsView()
         case .lexicon:
             UserLexiconView()
+        case .accountSync:
+            CloudDictSyncView()
         case .scheme:
             SchemeSettingsView()
         }

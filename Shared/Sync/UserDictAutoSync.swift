@@ -267,7 +267,7 @@ enum UserDictAutoSync {
         let probe = DictSyncDiff.compare(local: local, remote: remote)
         if probe.isLargeDivergence {
             return (
-                "自动同步已暂停：\(probe.largeDivergenceHint)请到「词库 › 云端词库」对比后手动选择同步方式。",
+                "自动同步已暂停：\(probe.largeDivergenceHint)请到「账户同步」对比后手动选择同步方式。",
                 .attention
             )
         }

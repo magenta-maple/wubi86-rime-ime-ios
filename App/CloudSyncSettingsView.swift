@@ -6,8 +6,9 @@ struct CloudSyncSettingsView: View {
     @State private var email = WubiCloudConfig.userInfo?.email ?? ""
     @State private var password = ""
     @State private var isBusy = false
-    @State private var tip: String?
-    @State private var tipIsError = false
+    @State private var inlineStatus: String?
+    @State private var inlineStatusIsError = false
+    @State private var statusAutoClearToken = UUID()
     @State private var avatarURL = ""
     // 用状态驱动登录区，避免退出后仍读到尚未刷新的 UserDefaults。
     @State private var account: WubiCloudUserInfo? = WubiCloudConfig.userInfo
@@ -19,8 +20,11 @@ struct CloudSyncSettingsView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
-                    .onSubmit { saveBaseURL() }
-                Button("保存地址") { saveBaseURL() }
+                    .onSubmit { persistBaseURL() }
+                HStack(alignment: .center, spacing: 12) {
+                    Button("保存地址") { saveBaseURL() }
+                    inlineStatusLabel
+                }
             } header: {
                 Text("请求地址")
             } footer: {
@@ -29,6 +33,14 @@ struct CloudSyncSettingsView: View {
 
             if let user = account, user.isLoggedIn {
                 Section("当前账号") {
+                    if let inlineStatus, !inlineStatusIsError {
+                        HStack(spacing: 12) {
+                            Text(inlineStatus)
+                                .font(.footnote)
+                                .foregroundStyle(.green)
+                            Spacer(minLength: 0)
+                        }
+                    }
                     HStack(spacing: 12) {
                         CloudAccountAvatar(urlString: avatarURL)
                         VStack(alignment: .leading, spacing: 2) {
@@ -56,8 +68,7 @@ struct CloudSyncSettingsView: View {
                         account = nil
                         password = ""
                         avatarURL = ""
-                        tip = "已退出登录"
-                        tipIsError = false
+                        setInlineStatus("已退出登录", isError: false, autoClearAfter: 5)
                     }
                 }
             } else {
@@ -69,19 +80,22 @@ struct CloudSyncSettingsView: View {
                         .textContentType(.username)
                     SecureField("密码", text: $password)
                         .textContentType(.password)
-                    Button {
-                        Task { await login() }
-                    } label: {
-                        if isBusy {
-                            HStack {
-                                ProgressView()
-                                Text("登录中…")
+                    HStack(alignment: .center, spacing: 12) {
+                        Button {
+                            Task { await login() }
+                        } label: {
+                            if isBusy {
+                                HStack {
+                                    ProgressView()
+                                    Text("登录中…")
+                                }
+                            } else {
+                                Text("登录")
                             }
-                        } else {
-                            Text("登录")
                         }
+                        .disabled(isBusy)
+                        inlineStatusLabel
                     }
-                    .disabled(isBusy)
                 } header: {
                     Text("登录")
                 } footer: {
@@ -106,12 +120,6 @@ struct CloudSyncSettingsView: View {
                 Text("付费用户可先提交申请，审核通过后将收到邀请码邮件；已有邀请码可直接打开注册页。")
             }
 
-            if let tip {
-                Section {
-                    Text(tip)
-                        .foregroundStyle(tipIsError ? .red : .secondary)
-                }
-            }
         }
         .navigationTitle("同步账号")
         .navigationBarTitleDisplayMode(.inline)
@@ -144,38 +152,64 @@ struct CloudSyncSettingsView: View {
         }
     }
 
-    private func saveBaseURL() {
+    private func persistBaseURL() {
         WubiCloudConfig.baseURL = baseURL
         baseURL = WubiCloudConfig.baseURL
-        tip = "已保存请求地址"
-        tipIsError = false
+    }
+
+    private func saveBaseURL() {
+        persistBaseURL()
+        setInlineStatus("已保存请求地址", isError: false, autoClearAfter: 5)
     }
 
     private func login() async {
         let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !mail.isEmpty, !password.isEmpty else {
-            tip = "请填写邮箱和密码"
-            tipIsError = true
+            setInlineStatus("请填写邮箱和密码", isError: true)
             return
         }
-        saveBaseURL()
+        persistBaseURL()
         isBusy = true
-        tip = nil
+        inlineStatus = nil
         defer { isBusy = false }
         do {
             let info = try await WubiCloudAPI.login(email: mail, password: password, baseURL: baseURL)
             account = info
             password = ""
             avatarURL = info.avatar
-            tip = "登录成功：\(info.nickname.isEmpty ? info.email : info.nickname)"
-            tipIsError = false
+            setInlineStatus("登录成功", isError: false, autoClearAfter: 5)
             if avatarURL.isEmpty {
                 await reloadAvatar()
             }
             UserDictAutoSync.syncSoon()
         } catch {
-            tip = error.localizedDescription
-            tipIsError = true
+            setInlineStatus(error.localizedDescription, isError: true)
+        }
+    }
+
+    @ViewBuilder
+    private var inlineStatusLabel: some View {
+        if let inlineStatus {
+            Text(inlineStatus)
+                .font(.footnote)
+                .foregroundStyle(inlineStatusIsError ? .red : .green)
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+        }
+    }
+
+    private func setInlineStatus(_ message: String, isError: Bool, autoClearAfter: TimeInterval? = nil) {
+        inlineStatus = message
+        inlineStatusIsError = isError
+        guard let seconds = autoClearAfter, !isError else { return }
+        let token = UUID()
+        statusAutoClearToken = token
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            await MainActor.run {
+                guard statusAutoClearToken == token, inlineStatus == message, !inlineStatusIsError else { return }
+                inlineStatus = nil
+            }
         }
     }
 }

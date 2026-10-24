@@ -3,6 +3,16 @@ import UIKit
 /// 候选栏内候选/工具栏统一下移，减小底边留白（视觉上略偏顶）
 private let candidateBarContentShift: CGFloat = 4
 
+/// 候选项横向间距与内边距（iPad 展开键盘更疏一些）
+private enum CandidateBarLayout {
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    static var horizontalPadding: CGFloat { isPad ? 18 : 10 }
+    static var itemSpacing: CGFloat { isPad ? 8 : 4 }
+    /// 单字候选在 iPad 上仍要有足够点按宽度
+    static var minimumChipWidth: CGFloat { isPad ? 56 : 0 }
+}
+
 protocol CandidateBarViewDelegate: AnyObject {
     func candidateBar(_ bar: CandidateBarView, didSelect index: Int)
     func candidateBarDidTapExpand(_ bar: CandidateBarView)
@@ -24,7 +34,7 @@ private final class CandidateBarCell: UICollectionViewCell {
     static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
     static let codeFont = UIFont.monospacedSystemFont(ofSize: 8, weight: .regular)
     static let commentFont = UIFont.systemFont(ofSize: 11, weight: .regular)
-    static let horizontalPadding: CGFloat = 10
+    static var horizontalPadding: CGFloat { CandidateBarLayout.horizontalPadding }
     /// 调试：画出整格热区（装真机看完后关掉）
     static var showHitAreaDebug = false
 
@@ -170,7 +180,9 @@ private final class CandidateBarCell: UICollectionViewCell {
         if KeyboardPrefs.showCommentInPanel, let comment, !comment.isEmpty {
             pairWidth += 4 + (comment as NSString).size(withAttributes: [.font: commentFont]).width
         }
-        return ceil(pairWidth) + horizontalPadding * 2
+        let width = ceil(pairWidth) + horizontalPadding * 2
+        let floor = CandidateBarLayout.minimumChipWidth
+        return floor > 0 ? max(width, floor) : width
     }
 
     /// 编码最大宽度：不超过词条文字宽度，避免画出首个候选格
@@ -405,7 +417,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     override init(frame: CGRect) {
         let layout = UICollectionViewFlowLayout()
         layout.scrollDirection = .horizontal
-        layout.minimumLineSpacing = 4
+        layout.minimumLineSpacing = CandidateBarLayout.itemSpacing
         layout.minimumInteritemSpacing = 0
         layout.sectionInset = .zero
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
@@ -1231,7 +1243,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         }
 
         let displayed = barDisplayedCandidates
-        let spacing: CGFloat = 4
+        let spacing = CandidateBarLayout.itemSpacing
         var total: CGFloat = 0
         for (index, text) in displayed.enumerated() {
             let comment = index < lastComments.count ? lastComments[index] : nil
@@ -1281,7 +1293,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private static func fittingCandidates(_ candidates: [String], comments: [String], inWidth width: CGFloat) -> [String] {
         var used: CGFloat = 0
         var result: [String] = []
-        let spacing: CGFloat = 4
+        let spacing = CandidateBarLayout.itemSpacing
         for (index, text) in candidates.enumerated() {
             let comment = index < comments.count ? comments[index] : nil
             let chipWidth = CandidateBarCell.preferredWidth(for: text, comment: comment)
@@ -1355,7 +1367,7 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         pickDragMoved = false
         stopPickEdgeScroll()
         if let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout {
-            layout.minimumLineSpacing = 4
+            layout.minimumLineSpacing = CandidateBarLayout.itemSpacing
         }
         if resetTools {
             applyToolMode(.normal)

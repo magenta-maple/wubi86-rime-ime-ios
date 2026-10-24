@@ -2,6 +2,7 @@ import SwiftUI
 
 /// 云端词库：用户词双向同步 + 扩展词库仅拉取
 struct CloudDictSyncView: View {
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @StateObject private var controller = CloudDictSyncController()
     @State private var refreshTick = 0
     @State private var isPullingExtra = false
@@ -45,37 +46,6 @@ struct CloudDictSyncView: View {
             } header: {
                 Text("账号")
             }
-
-            // 扩展词库：线上镜像，只拉不推。分类用字色和字号区分体量。
-            Section {
-                extraDictOverview
-                Button {
-                    Task { await pullExtraDict() }
-                } label: {
-                    if isPullingExtra {
-                        HStack {
-                            ProgressView()
-                            Text("正在拉取…")
-                        }
-                    } else {
-                        Label("从线上更新扩展词库", systemImage: "arrow.down.circle")
-                    }
-                }
-                .disabled(isPullingExtra || controller.isApplying)
-                if let extraMessage {
-                    Text(extraMessage)
-                        .font(.footnote)
-                        .foregroundStyle(extraIsError ? .red : .green)
-                }
-            } header: {
-                Text("扩展词库")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.indigo)
-                    .textCase(nil)
-            } footer: {
-                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步；无需登录即可拉取。分类名称的颜色不同，字号随词条多少变化。")
-            }
-            .id("extra-\(refreshTick)")
 
             // 用户词库：彩色词条/分组概览 + 双向同步操作
             Section {
@@ -141,8 +111,39 @@ struct CloudDictSyncView: View {
                 Text("自动同步与 Mac 相同：打开键盘或本 App 后约 2 秒、改词约 3 秒、前台每 10 分钟。键盘收起后系统不能保证仍每 10 分钟跑，下次打开键盘会补上。需登录并允许键盘完全访问。对象：\(WubiCloudConfig.syncDictFileName)。分组名称颜色不同，字号随词条多少变化。")
             }
             .id("user-\(refreshTick)")
+
+            // 扩展词库：线上镜像，只拉不推。分类用字色和字号区分体量。
+            Section {
+                extraDictOverview
+                Button {
+                    Task { await pullExtraDict() }
+                } label: {
+                    if isPullingExtra {
+                        HStack {
+                            ProgressView()
+                            Text("正在拉取…")
+                        }
+                    } else {
+                        Label("从线上更新扩展词库", systemImage: "arrow.down.circle")
+                    }
+                }
+                .disabled(isPullingExtra || controller.isApplying)
+                if let extraMessage {
+                    Text(extraMessage)
+                        .font(.footnote)
+                        .foregroundStyle(extraIsError ? .red : .green)
+                }
+            } header: {
+                Text("扩展词库")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                    .textCase(nil)
+            } footer: {
+                Text("\(WubiCloudConfig.extraDictFileName) 是线上数据库的镜像，直接覆盖本地后部署，不做双向同步；无需登录即可拉取。分类名称的颜色不同，字号随词条多少变化。")
+            }
+            .id("extra-\(refreshTick)")
         }
-        .navigationTitle("云端词库")
+        .navigationTitle("账户同步")
         .navigationBarTitleDisplayMode(.inline)
         .overlay {
             if controller.isApplying {
@@ -154,9 +155,11 @@ struct CloudDictSyncView: View {
                 }
             }
         }
-        .sheet(isPresented: $controller.showDiffSheet) {
-            SyncDiffSheet(controller: controller)
-        }
+        .modifier(SyncDiffSheetPresenter(
+            isPresented: $controller.showDiffSheet,
+            controller: controller,
+            useFullScreen: horizontalSizeClass == .regular
+        ))
         .onChange(of: controller.showDiffSheet) { open in
             if !open { refreshTick += 1 }
         }
@@ -347,80 +350,51 @@ struct CloudDictSyncView: View {
     }
 }
 
+/// iPhone 用 sheet；iPad 用全屏，避免系统小卡片几乎无法操作
+private struct SyncDiffSheetPresenter: ViewModifier {
+    @Binding var isPresented: Bool
+    @ObservedObject var controller: CloudDictSyncController
+    var useFullScreen: Bool
+
+    func body(content: Content) -> some View {
+        if useFullScreen {
+            content.fullScreenCover(isPresented: $isPresented) {
+                SyncDiffSheet(controller: controller)
+            }
+        } else {
+            content.sheet(isPresented: $isPresented) {
+                SyncDiffSheet(controller: controller)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
+        }
+    }
+}
+
 /// 线上 / 线下差异面板：展示区别并让用户选手动同步方式
 private struct SyncDiffSheet: View {
     @ObservedObject var controller: CloudDictSyncController
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var usePadLandscapeLayout: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .compact
+    }
+
+    private var usePadPortraitWideLayout: Bool {
+        horizontalSizeClass == .regular && verticalSizeClass == .regular
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            Group {
                 if let result = controller.diffResult {
-                    if controller.requiresManualChoice || result.isLargeDivergence {
-                        largeDiffBanner(result)
-                    }
-                    summaryBar(result)
-                    divergenceStats(result)
-                    Picker("分类", selection: $controller.selectedTab) {
-                        ForEach(CloudDictSyncController.DiffTab.allCases) { tab in
-                            Text(tabTitle(tab, result: result)).tag(tab)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal)
-                    .padding(.vertical, 8)
-
-                    let rows = Array(controller.previewItems(for: controller.selectedTab).prefix(CloudDictSyncController.previewLimit))
-                    let remain = max(0, controller.previewItems(for: controller.selectedTab).count - CloudDictSyncController.previewLimit)
-
-                    if rows.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "checkmark.circle")
-                                .font(.largeTitle)
-                                .foregroundStyle(.secondary)
-                            Text(emptyTitle(result))
-                                .font(.headline)
-                            Text(emptyDescription(result))
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding()
+                    if usePadLandscapeLayout {
+                        padLandscapeBody(result)
                     } else {
-                        List {
-                            ForEach(rows) { row in
-                                switch row {
-                                case .word(let item):
-                                    wordRow(item)
-                                case .changed(let pair):
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        HStack(alignment: .firstTextBaseline) {
-                                            Text("本地").font(.caption2).foregroundStyle(.secondary)
-                                            Text(pair.local.word).fontWeight(.medium)
-                                            Text(pair.local.code).foregroundStyle(.secondary)
-                                            Text(metaLabel(pair.local)).font(.caption2).foregroundStyle(.tertiary)
-                                        }
-                                        HStack(alignment: .firstTextBaseline) {
-                                            Text("云端").font(.caption2).foregroundStyle(.secondary)
-                                            Text(pair.remote.word).fontWeight(.medium)
-                                            Text(pair.remote.code).foregroundStyle(.secondary)
-                                            Text(metaLabel(pair.remote)).font(.caption2).foregroundStyle(.tertiary)
-                                        }
-                                    }
-                                    .padding(.vertical, 2)
-                                }
-                            }
-                            if remain > 0 {
-                                Text("还有 \(remain) 条未展示")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .listStyle(.plain)
+                        stackedBody(result)
                     }
-
-                    actionBar(result)
                 } else {
                     ProgressView("加载中…")
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -433,6 +407,95 @@ private struct SyncDiffSheet: View {
                     Button("关闭") { dismiss() }
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func stackedBody(_ result: DictSyncDiff.Result) -> some View {
+        VStack(spacing: 0) {
+            headerStack(result)
+            diffListSection(result)
+                .frame(maxHeight: usePadPortraitWideLayout ? .infinity : nil)
+            actionBar(result)
+        }
+    }
+
+    @ViewBuilder
+    private func padLandscapeBody(_ result: DictSyncDiff.Result) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                headerStack(result)
+                diffListSection(result)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            ScrollView {
+                actionBar(result)
+            }
+            .frame(width: 340)
+            .background(Color(.secondarySystemBackground))
+        }
+    }
+
+    @ViewBuilder
+    private func headerStack(_ result: DictSyncDiff.Result) -> some View {
+        if controller.requiresManualChoice || result.isLargeDivergence {
+            largeDiffBanner(result)
+        }
+        summaryBar(result)
+        divergenceTabBar(result)
+    }
+
+    @ViewBuilder
+    private func diffListSection(_ result: DictSyncDiff.Result) -> some View {
+        let rows = Array(controller.previewItems(for: controller.selectedTab).prefix(CloudDictSyncController.previewLimit))
+        let remain = max(0, controller.previewItems(for: controller.selectedTab).count - CloudDictSyncController.previewLimit)
+
+        if rows.isEmpty {
+            VStack(spacing: 8) {
+                Image(systemName: "checkmark.circle")
+                    .font(.largeTitle)
+                    .foregroundStyle(.secondary)
+                Text(emptyTitle(result))
+                    .font(.headline)
+                Text(emptyDescription(result))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding()
+        } else {
+            List {
+                ForEach(rows) { row in
+                    switch row {
+                    case .word(let item):
+                        wordRow(item)
+                    case .changed(let pair):
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("本地").font(.caption2).foregroundStyle(.secondary)
+                                Text(pair.local.word).fontWeight(.medium)
+                                Text(pair.local.code).foregroundStyle(.secondary)
+                                Text(metaLabel(pair.local)).font(.caption2).foregroundStyle(.tertiary)
+                            }
+                            HStack(alignment: .firstTextBaseline) {
+                                Text("云端").font(.caption2).foregroundStyle(.secondary)
+                                Text(pair.remote.word).fontWeight(.medium)
+                                Text(pair.remote.code).foregroundStyle(.secondary)
+                                Text(metaLabel(pair.remote)).font(.caption2).foregroundStyle(.tertiary)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+                if remain > 0 {
+                    Text("还有 \(remain) 条未展示")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .listStyle(.plain)
         }
     }
 
@@ -471,29 +534,60 @@ private struct SyncDiffSheet: View {
         .background(Color(.secondarySystemBackground))
     }
 
-    // 把三类差异数量并排标出，方便一眼看清线上线下区别
-    private func divergenceStats(_ result: DictSyncDiff.Result) -> some View {
+    // 三类差异数量可点选，替代分段控件，避免与信息行重复
+    private func divergenceTabBar(_ result: DictSyncDiff.Result) -> some View {
         HStack(spacing: 8) {
-            divergenceChip(title: "仅本地", count: result.onlyLocal.count, color: .blue)
-            divergenceChip(title: "仅云端", count: result.onlyRemote.count, color: .teal)
-            divergenceChip(title: "内容不同", count: result.changed.count, color: .orange)
+            selectableDivergenceChip(
+                tab: .onlyLocal,
+                title: "仅本地",
+                count: result.onlyLocal.count,
+                color: .blue
+            )
+            selectableDivergenceChip(
+                tab: .onlyRemote,
+                title: "仅云端",
+                count: result.onlyRemote.count,
+                color: .teal
+            )
+            selectableDivergenceChip(
+                tab: .changed,
+                title: "内容不同",
+                count: result.changed.count,
+                color: .orange
+            )
         }
         .padding(.horizontal, 12)
-        .padding(.top, 10)
+        .padding(.vertical, 10)
     }
 
-    private func divergenceChip(title: String, count: Int, color: Color) -> some View {
-        VStack(spacing: 2) {
-            Text("\(count)")
-                .font(.headline.monospacedDigit())
-                .foregroundStyle(color)
-            Text(title)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+    private func selectableDivergenceChip(
+        tab: CloudDictSyncController.DiffTab,
+        title: String,
+        count: Int,
+        color: Color
+    ) -> some View {
+        let selected = controller.selectedTab == tab
+        return Button {
+            controller.selectedTab = tab
+        } label: {
+            VStack(spacing: 2) {
+                Text("\(count)")
+                    .font(.headline.monospacedDigit())
+                    .foregroundStyle(color)
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(selected ? color : .secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 8)
+            .background(color.opacity(selected ? 0.18 : 0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? color : Color.clear, lineWidth: 2)
+            }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func summaryItem(title: String, value: String) -> some View {
@@ -538,26 +632,29 @@ private struct SyncDiffSheet: View {
     }
 
     private func actionBar(_ result: DictSyncDiff.Result) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .center, spacing: 10) {
             if result.isIdentical {
                 Text("本地与云端完全一致")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             } else if !result.hasRemote {
                 Text("云端尚无该文件备份，可将本地上传")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             } else if result.isLargeDivergence {
                 Text("请根据上方差异选择一种同步方式")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
 
             // 三种方式竖排，带简短说明，避免误点
-            VStack(spacing: 8) {
+            VStack(alignment: .center, spacing: 8) {
                 syncActionButton(
                     title: "本地 → 云：覆盖云端",
                     subtitle: "用本地整份替换云端（本地为空会清空云端）",
@@ -600,14 +697,16 @@ private struct SyncDiffSheet: View {
         disabled: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        let label = VStack(alignment: .leading, spacing: 2) {
+        let label = VStack(alignment: .center, spacing: 2) {
             Text(title)
                 .font(.subheadline.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
             Text(subtitle)
                 .font(.caption2)
                 .foregroundStyle(prominent ? Color.white.opacity(0.85) : Color.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
         }
         .padding(.vertical, 4)
 
@@ -621,14 +720,6 @@ private struct SyncDiffSheet: View {
                 .buttonStyle(.bordered)
                 .tint(tint)
                 .disabled(disabled)
-        }
-    }
-
-    private func tabTitle(_ tab: CloudDictSyncController.DiffTab, result: DictSyncDiff.Result) -> String {
-        switch tab {
-        case .onlyLocal: return "仅本地 \(result.onlyLocal.count)"
-        case .onlyRemote: return "仅云端 \(result.onlyRemote.count)"
-        case .changed: return "不同 \(result.changed.count)"
         }
     }
 
