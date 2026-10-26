@@ -51,6 +51,8 @@ private final class CandidateBarCell: UICollectionViewCell {
     private var pickMode = false
     private var textLeadingConstraint: NSLayoutConstraint!
     private var textCenterXConstraint: NSLayoutConstraint!
+    /// 注释不越过格子右缘；滑选居中单字时关掉，避免反压词条宽度
+    private var commentTrailingConstraint: NSLayoutConstraint!
     var onCodeTap: (() -> Void)?
 
     override init(frame: CGRect) {
@@ -130,7 +132,6 @@ private final class CandidateBarCell: UICollectionViewCell {
             ),
             commentLabel.leadingAnchor.constraint(equalTo: textLabel.trailingAnchor, constant: 4),
             commentLabel.centerYAnchor.constraint(equalTo: textLabel.centerYAnchor),
-            commentLabel.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -4),
 
             // 编码在文字对齐基础上再定位：左缘对齐词条，底边贴词条顶
             codeLabel.leadingAnchor.constraint(equalTo: textLabel.leadingAnchor),
@@ -148,6 +149,12 @@ private final class CandidateBarCell: UICollectionViewCell {
         )
         textCenterXConstraint = textLabel.centerXAnchor.constraint(equalTo: contentView.centerXAnchor)
         textLeadingConstraint.isActive = true
+        // 注释尾边限制单列使用；滑选居中的单字不带注释，启用它反而会把字挤窄裁掉
+        commentTrailingConstraint = commentLabel.trailingAnchor.constraint(
+            lessThanOrEqualTo: contentView.trailingAnchor,
+            constant: -4
+        )
+        commentTrailingConstraint.isActive = true
         // 底色跟字走，高度让给上下 5pt，避免贴住候选栏
         let pickCenterY = pickFillView.centerYAnchor.constraint(equalTo: textLabel.centerYAnchor)
         let pickHeight = pickFillView.heightAnchor.constraint(equalToConstant: 32)
@@ -172,6 +179,15 @@ private final class CandidateBarCell: UICollectionViewCell {
             }
         }
         return self
+    }
+
+    // 滑选单字格宽：按这个字自己的字形宽度 + 左右内边距，保证字完整不裁
+    static func pickWidth(for text: String) -> CGFloat {
+        let textWidth = ceil((text as NSString).size(withAttributes: [.font: candidateFont]).width)
+        // 手机内边距收得更紧；iPad 沿用候选栏的宽松内边距
+        let padding: CGFloat = CandidateBarLayout.isPad ? horizontalPadding : 6
+        // 多留 1pt 兜住字形抗锯齿的溢出，避免边缘被切
+        return textWidth + 1 + padding * 2
     }
 
     static func preferredWidth(for text: String, comment: String? = nil) -> CGFloat {
@@ -260,6 +276,8 @@ private final class CandidateBarCell: UICollectionViewCell {
         textLabel.textAlignment = on ? .center : .left
         textCenterXConstraint.isActive = on
         textLeadingConstraint.isActive = !on
+        // 居中单字没有注释，松掉右侧限制，让字完整画在自己的格子里
+        commentTrailingConstraint.isActive = !on
         if !on {
             pickFillView.isHidden = true
         }
@@ -394,11 +412,13 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
     private var recentPickChars: [String] = []
     /// 滑选顺序；组词时按从左到右排
     private var pickedIndices: [Int] = []
+
     private var pickTouchStart: CGPoint = .zero
     private var pickAnchorIndex: Int?
     private var lastDragIndex: Int?
     private var pickDragMoved = false
-    private var pickItemWidth: CGFloat = 36
+    /// iPad 滑选统一格宽；手机上格子跟字宽走，不用它
+    private var pickItemWidth: CGFloat = 56
     private var pickGesture: UILongPressGestureRecognizer!
     private var pickEdgeDelta: CGFloat = 0
     private var pickEdgeTimer: Timer?
@@ -1397,32 +1417,47 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         }.joined()
     }
 
-    // 按候选区宽度取最近若干字：单字不低于自然宽，字够用时均分排满、不横滚
+    // 从最近的字往前取：手机每格按该字自身宽度 + 内边距累加；iPad 仍均分铺满
     private func refreshPickLayout() {
         guard isPickingRecentHanzi, !allRecentPickChars.isEmpty else { return }
         let available = candidatesContainer.bounds.width
         guard available > 1 else { return }
 
-        let natural = CandidateBarCell.preferredWidth(for: "字")
-        let maxFit = max(1, Int(floor(available / natural)))
-        let visible = Array(allRecentPickChars.suffix(maxFit))
-        let count = max(visible.count, 1)
-        // 字够铺满：均分；不够：自然宽，右侧留白
-        let resolved = visible.count >= maxFit
-            ? floor(available / CGFloat(count))
-            : natural
+        let visible: [String]
+        var uniformWidth: CGFloat? = nil
+        if CandidateBarLayout.isPad {
+            // iPad 保持原有铺满效果：按单字自然宽取数量，再均分到候选区宽度
+            let natural = CandidateBarCell.preferredWidth(for: "字")
+            let maxFit = max(1, Int(floor(available / natural)))
+            let tail = Array(allRecentPickChars.suffix(maxFit))
+            let count = max(tail.count, 1)
+            visible = tail
+            uniformWidth = tail.count >= maxFit ? floor(available / CGFloat(count)) : natural
+        } else {
+            // 手机：逐字累加实际字宽，放不下就停，格子跟着字走
+            var used: CGFloat = 0
+            var tail: [String] = []
+            for char in allRecentPickChars.reversed() {
+                let width = CandidateBarCell.pickWidth(for: char)
+                // 至少留一个字，哪怕窄屏
+                if !tail.isEmpty, used + width > available { break }
+                used += width
+                tail.append(char)
+            }
+            visible = Array(tail.reversed())
+        }
 
         let oldCount = recentPickChars.count
         let charsChanged = recentPickChars != visible
-        let widthChanged = abs(pickItemWidth - resolved) > 0.5
+        let widthChanged = uniformWidth.map { abs(pickItemWidth - $0) > 0.5 } ?? false
         guard charsChanged || widthChanged else { return }
 
         if charsChanged {
             remapPickedIndices(fromOldCount: oldCount, toNewCount: visible.count)
             recentPickChars = visible
         }
-        if widthChanged {
-            pickItemWidth = resolved
+        if let uniformWidth, widthChanged {
+            pickItemWidth = uniformWidth
         }
         collectionView.collectionViewLayout.invalidateLayout()
         if charsChanged {
@@ -1654,7 +1689,15 @@ extension CandidateBarView: UICollectionViewDataSource, UICollectionViewDelegate
         let comment = indexPath.item < lastComments.count ? lastComments[indexPath.item] : nil
         // 高度必须等于候选区全高，整格都是点击热区
         let height = max(collectionView.bounds.height, 52)
-        let width = isPickingRecentHanzi ? pickItemWidth : CandidateBarCell.preferredWidth(for: text, comment: comment)
+        // 滑选时手机每格跟随该字自身字形；iPad 维持均分格宽，字更宽时也不裁
+        let width: CGFloat
+        if isPickingRecentHanzi {
+            width = CandidateBarLayout.isPad
+                ? max(pickItemWidth, CandidateBarCell.pickWidth(for: text))
+                : CandidateBarCell.pickWidth(for: text)
+        } else {
+            width = CandidateBarCell.preferredWidth(for: text, comment: comment)
+        }
         return CGSize(width: width, height: height)
     }
 }
