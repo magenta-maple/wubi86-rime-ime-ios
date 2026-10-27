@@ -143,9 +143,12 @@ enum KeyboardPrefs {
         set { defaults.set(newValue, forKey: clearEmptyCodeKey) }
     }
 
-    /// 是否在候选词后显示备注（Rime comment；缺失时用码表第四列）。默认关
+    /// 是否在候选词后显示备注（Rime comment；缺失时用码表第四列）。默认开
     static var showCommentInPanel: Bool {
-        get { defaults.bool(forKey: showCandidateCommentKey) }
+        get {
+            if defaults.object(forKey: showCandidateCommentKey) == nil { return true }
+            return defaults.bool(forKey: showCandidateCommentKey)
+        }
         set { defaults.set(newValue, forKey: showCandidateCommentKey) }
     }
 
