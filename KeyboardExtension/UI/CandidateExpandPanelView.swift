@@ -37,8 +37,9 @@ final class CandidateExpandPanelView: UIView {
     private var comments: [String] = []
     private var indexOffset = 0
 
-    private static let candidateFont = UIFont.systemFont(ofSize: 20, weight: .medium)
-    private static let commentFont = UIFont.systemFont(ofSize: 11, weight: .regular)
+    /// 展开面板字号跟栏内候选一致（iPad 更大）
+    private static var candidateFont: UIFont { KeyboardMetrics.candidateFont }
+    private static let commentFont = KeyboardMetrics.candidateCommentFont
 
     override init(frame: CGRect) {
         let layout = LeftAlignedFlowLayout()
@@ -138,7 +139,7 @@ private final class ExpandCell: UICollectionViewCell {
         contentView.backgroundColor = .clear
         backgroundColor = .clear
 
-        textLabel.font = .systemFont(ofSize: 20, weight: .medium)
+        textLabel.font = KeyboardMetrics.candidateFont
         textLabel.textAlignment = .left
         textLabel.setContentHuggingPriority(.required, for: .horizontal)
         textLabel.setContentCompressionResistancePriority(.required, for: .horizontal)

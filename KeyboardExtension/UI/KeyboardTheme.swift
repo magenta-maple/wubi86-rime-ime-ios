@@ -20,6 +20,10 @@ struct KeyboardTheme {
     let background: UIColor
     let keyFill: UIColor
     let specialKeyFill: UIColor
+    /// 字母键按下色（iPad 上键面统一后仍要能看出按下）
+    let keyPressedFill: UIColor
+    /// 功能键按下色
+    let specialKeyPressedFill: UIColor
     let keyTitle: UIColor
     let accent: UIColor
     let candidateBackground: UIColor
@@ -27,14 +31,22 @@ struct KeyboardTheme {
     let expandPanelFill: UIColor
 
     static func current(style: UIUserInterfaceStyle) -> KeyboardTheme {
+        let dark = style == .dark
         // 暗色键面整体偏亮：字母键 systemGray2，功能键只比它深一档
-        let letterFill: UIColor = style == .dark ? .systemGray2 : .systemBackground
-        let functionFill: UIColor = style == .dark ? .systemGray3 : .systemGray3
+        let letterFill: UIColor = dark ? .systemGray2 : .systemBackground
+        let functionFill: UIColor = dark ? .systemGray3 : .systemGray3
+        // iPad 键面统一：亮色全白、暗色全 systemGray2；按下统一变灰保证反馈可见
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        let padFill: UIColor = dark ? .systemGray2 : .systemBackground
+        let padPressed: UIColor = .systemGray3
         return KeyboardTheme(
             // 不设自定义底色，交给系统键盘背景
             background: .clear,
-            keyFill: letterFill,
-            specialKeyFill: functionFill,
+            keyFill: isPad ? padFill : letterFill,
+            specialKeyFill: isPad ? padFill : functionFill,
+            // 手机沿用原互换逻辑：字母键按深、功能键按白
+            keyPressedFill: isPad ? padPressed : functionFill,
+            specialKeyPressedFill: isPad ? padPressed : letterFill,
             keyTitle: .label,
             // 从 App Group 读取可配置强调色
             accent: KeyboardPrefs.accentColor,
@@ -44,4 +56,61 @@ struct KeyboardTheme {
             expandPanelFill: .secondarySystemBackground
         )
     }
+}
+
+/// 按下时的 HDR（EDR）高亮：用扩展色域的 CGColor，让键面亮过 SDR 白。
+/// 只有 HDR 屏（iPhone 的 OLED 机型）且系统还有 EDR 余量时才看得出差别，其余情况退回普通白色。
+enum KeyPressEDR {
+    /// 屏幕是否能显示扩展亮度。EDR 图层标记从 iOS 17 起才有，之前一律返回 false
+    static func isSupported(_ screen: UIScreen?) -> Bool {
+        guard #available(iOS 17.0, *) else { return false }
+        return (screen?.potentialEDRHeadroom ?? 1) > 1.01
+    }
+
+    /// 给图层打开/关闭扩展亮度渲染（iOS 17 起可用）
+    static func setExtendedRange(_ enabled: Bool, on layer: CALayer) {
+        guard #available(iOS 17.0, *) else { return }
+        layer.wantsExtendedDynamicRangeContent = enabled
+    }
+
+    /// 当前设置下按下是否真的会走 HDR 高亮（开关打开且屏幕支持）。
+    /// 走 HDR 时键面本身已经足够醒目，按下三角就省掉
+    static func isActive(on screen: UIScreen?) -> Bool {
+        KeyboardPrefs.hdrKeyPressEnabled && isSupported(screen)
+    }
+
+    /// 生成按下高亮色；屏幕不支持时返回 nil，交给普通按下色
+    static func highlightColor(accent: UIColor, screen: UIScreen?) -> CGColor? {
+        guard let screen, isSupported(screen) else { return nil }
+        // 用屏幕潜力而不是当前余量：刚打开 EDR 图层时余量还没抬起来，算出来的亮度会偏低。
+        // 超出实际余量的部分由系统压回，不会过曝
+        let cap = min(1.8, max(1.0, screen.potentialEDRHeadroom))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard accent.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        // 只留一点强调色调、整体偏白，按下像「闪一下」而不是整块键面变红
+        let tint: CGFloat = 0.35
+        let components: [CGFloat] = [r, g, b].map { channel in
+            let mixed = channel * tint + (1 - tint)
+            return min(cap, mixed * 1.5)
+        }
+        // 必须用扩展色域，分量才能超过 1.0
+        guard let space = CGColorSpace(name: CGColorSpace.extendedSRGB) else { return nil }
+        return CGColor(colorSpace: space, components: components + [1])
+    }
+}
+
+/// 键盘尺寸相关度量：候选字号等按设备区分
+enum KeyboardMetrics {
+    static var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// 候选字号点数：iPad 比 iPhone 大一档，接近系统候选栏；iPhone 保持原大小
+    static var candidatePointSize: CGFloat { isPad ? 24 : 20 }
+
+    /// 候选字号
+    static var candidateFont: UIFont {
+        .systemFont(ofSize: candidatePointSize, weight: .medium)
+    }
+
+    /// 候选备注字号（与候选同栏，保持较小）
+    static let candidateCommentFont = UIFont.systemFont(ofSize: 11, weight: .regular)
 }

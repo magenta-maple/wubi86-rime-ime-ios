@@ -1348,8 +1348,10 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             guard let self else { return }
             // 触点已落到键帽：先触感与按下态，再处理键值
             self.delegate?.keyboardViewDidTouchKey(self)
-            // 字符键：键上方下三角指向被按键，替代字母气泡
-            if keyView.spec.showsPopup, case .character = keyView.spec.action {
+            // 字符键：键上方下三角指向被按键，替代字母气泡。HDR 按下高亮时键面已够醒目，不再画三角
+            if keyView.spec.showsPopup,
+               case .character = keyView.spec.action,
+               !KeyPressEDR.isActive(on: self.window?.windowScene?.screen) {
                 self.popup.show(above: keyView, in: self)
             }
             switch keyView.spec.action {

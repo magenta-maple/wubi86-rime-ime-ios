@@ -337,6 +337,53 @@ enum WubiCloudAPI {
         return list
     }
 
+    // MARK: - Account data
+
+    /// DELETE user/clear-sync-data：删除云端个人词库备份，账号和本地词库保留。
+    @discardableResult
+    static func clearSyncData(
+        userInfo: WubiCloudUserInfo? = WubiCloudConfig.userInfo,
+        baseURL: String = WubiCloudConfig.baseURL
+    ) async throws -> String {
+        guard let userInfo, userInfo.isLoggedIn else { throw APIError.notLoggedIn }
+        let url = try makeURL(base: baseURL, path: "user/clear-sync-data")
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        applyAuth(userInfo, to: &request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validateHTTP(response)
+        applyRenewedToken(from: response)
+        let envelope = try JSONDecoder().decode(Envelope<EmptyData>.self, from: data)
+        guard envelope.success else {
+            throw APIError.serverMessage(envelope.message ?? "删除失败")
+        }
+        // 云端已无备份，清掉本地同步时间，避免界面显示上一次同步成功。
+        WubiCloudConfig.lastSyncAt = nil
+        return envelope.message ?? "线上同步数据已删除"
+    }
+
+    /// DELETE user/destroy-account：注销账号并删除服务端的全部用户数据，不可恢复。
+    /// 成功后调用方需要清理本地登录态。
+    @discardableResult
+    static func destroyAccount(
+        userInfo: WubiCloudUserInfo? = WubiCloudConfig.userInfo,
+        baseURL: String = WubiCloudConfig.baseURL
+    ) async throws -> String {
+        guard let userInfo, userInfo.isLoggedIn else { throw APIError.notLoggedIn }
+        let url = try makeURL(base: baseURL, path: "user/destroy-account")
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        applyAuth(userInfo, to: &request)
+        let (data, response) = try await URLSession.shared.data(for: request)
+        try validateHTTP(response)
+        applyRenewedToken(from: response)
+        let envelope = try JSONDecoder().decode(Envelope<EmptyData>.self, from: data)
+        guard envelope.success else {
+            throw APIError.serverMessage(envelope.message ?? "注销失败")
+        }
+        return envelope.message ?? "账号已注销"
+    }
+
     // MARK: - Helpers
 
     // portal 的 data 可能是对象、""、数字等；先宽松读 success/message。

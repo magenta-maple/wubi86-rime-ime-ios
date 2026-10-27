@@ -55,7 +55,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .inputTest: return "输入测试"
         case .keyboardEnable: return "启用键盘"
-        case .lookAndFeel: return "外观与触感"
+        case .lookAndFeel: return "外观触感"
         case .input: return "输入习惯"
         case .lexicon: return "词库管理"
         case .accountSync: return "账户同步"
@@ -414,24 +414,58 @@ private struct KeyboardEnableSettingsView: View {
     }
 }
 
+/// 滑杆下方的档位刻度点：让滑杆看起来是分档的，而不是无级调节
+private struct SliderTickDots: View {
+    /// 档位总数（含两端）
+    let count: Int
+    /// 当前档位下标，用强调色区分
+    let selected: Int
+    /// 档位多时只按间隔画主刻度，避免点挤成一排
+    private var indexes: [Int] {
+        guard count > 11 else { return Array(0..<max(count, 0)) }
+        let step = Int((Double(count - 1) / 10).rounded(.up))
+        var result = Array(stride(from: 0, to: count, by: step))
+        if result.last != count - 1 { result.append(count - 1) }
+        return result
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(indexes, id: \.self) { index in
+                Circle()
+                    .fill(index == selected ? Color.accentColor : Color.secondary.opacity(0.35))
+                    .frame(width: 4, height: 4)
+                if index != indexes.last { Spacer(minLength: 0) }
+            }
+        }
+        // 左右缩进半个滑块半径，和滑杆两端对齐
+        .padding(.horizontal, 12)
+        .accessibilityHidden(true)
+    }
+}
+
 /// 按键颜色和震动放在同一页
 private struct LookAndFeelSettingsView: View {
     @State private var accentHex = KeyboardPrefs.accentColorHex
     @State private var hapticEnabled = KeyboardPrefs.hapticEnabled
     @State private var hapticLevel = KeyboardPrefs.hapticIntensityLevel
+    @State private var pressHoldMillis = KeyboardPrefs.keyPressHoldMillis
+    @State private var deleteRepeatLevel = KeyboardPrefs.deleteRepeatLevel
+    @State private var hdrKeyPress = KeyboardPrefs.hdrKeyPressEnabled
+    @State private var centerCandidates = KeyboardPrefs.centerCandidatesOnWideScreen
 
     var body: some View {
         List {
             Section {
-                AccentPresetRow(hex: $accentHex)
+                Toggle("候选居中显示", isOn: $centerCandidates)
+                    .onChange(of: centerCandidates) { value in
+                        // 仅影响 iPad 等大宽屏；写入后下次弹出键盘生效
+                        KeyboardPrefs.centerCandidatesOnWideScreen = value
+                    }
             } header: {
                 Text("外观")
             } footer: {
-                Text("点色块选用预置，点末尾色盘自定义。")
-            }
-            .onChange(of: accentHex) { value in
-                // 写入 App Group，键盘扩展下次出现时生效
-                KeyboardPrefs.accentColorHex = value
+                Text("大宽屏上候选不满一栏时居中显示。")
             }
 
             Section {
@@ -450,14 +484,18 @@ private struct LookAndFeelSettingsView: View {
                         Text("极轻")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                        Slider(
-                            value: Binding(
-                                get: { Double(hapticLevel) },
-                                set: { hapticLevel = Int($0.rounded()) }
-                            ),
-                            in: 0...Double(KeyboardPrefs.hapticIntensityMaxLevel),
-                            step: 1
-                        )
+                        VStack(spacing: 5) {
+                            Slider(
+                                value: Binding(
+                                    get: { Double(hapticLevel) },
+                                    set: { hapticLevel = Int($0.rounded()) }
+                                ),
+                                in: 0...Double(KeyboardPrefs.hapticIntensityMaxLevel),
+                                step: 1
+                            )
+                            // 5 个档位，点上刻度避免看起来像无级调节
+                            SliderTickDots(count: KeyboardPrefs.hapticIntensityMaxLevel + 1, selected: hapticLevel)
+                        }
                         Text("极重")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -472,14 +510,103 @@ private struct LookAndFeelSettingsView: View {
             } footer: {
                 Text("需开启「允许完全访问」后，键盘扩展才能读取颜色和震动。")
             }
+
+            Section {
+                AccentPresetRow(hex: $accentHex)
+                Toggle("HDR 按下高亮", isOn: $hdrKeyPress)
+                    .onChange(of: hdrKeyPress) { value in
+                        // 键盘扩展每次按下时读这个开关
+                        KeyboardPrefs.hdrKeyPressEnabled = value
+                    }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("按下态保留时长")
+                        Spacer()
+                        Text(pressHoldMillis <= 0 ? "关闭" : "\(pressHoldMillis) 毫秒")
+                            .foregroundStyle(.secondary)
+                    }
+                    VStack(spacing: 5) {
+                        Slider(
+                            value: Binding(
+                                get: { Double(pressHoldMillis) },
+                                set: { pressHoldMillis = Int($0.rounded()) }
+                            ),
+                            in: 0...Double(KeyboardPrefs.keyPressHoldMaxMillis),
+                            step: 20
+                        )
+                        // 20 毫秒一档，档位较多，只画主刻度
+                        SliderTickDots(
+                            count: KeyboardPrefs.keyPressHoldMaxMillis / 20 + 1,
+                            selected: pressHoldMillis / 20
+                        )
+                    }
+                }
+                .onChange(of: pressHoldMillis) { value in
+                    KeyboardPrefs.keyPressHoldMillis = value
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("回删连删速度")
+                        Spacer()
+                        Text(KeyboardPrefs.deleteRepeatTitle(for: deleteRepeatLevel))
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        Text("慢")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        VStack(spacing: 5) {
+                            Slider(
+                                value: Binding(
+                                    get: { Double(deleteRepeatLevel) },
+                                    set: { deleteRepeatLevel = Int($0.rounded()) }
+                                ),
+                                in: 0...Double(KeyboardPrefs.deleteRepeatMaxLevel),
+                                step: 1
+                            )
+                            // 5 个档位，点上刻度避免看起来像无级调节
+                            SliderTickDots(count: KeyboardPrefs.deleteRepeatMaxLevel + 1, selected: deleteRepeatLevel)
+                        }
+                        Text("快")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .onChange(of: deleteRepeatLevel) { value in
+                    KeyboardPrefs.deleteRepeatLevel = value
+                }
+            } header: {
+                Text("按键反馈")
+            } footer: {
+                Text("颜色：点色块选用，点末尾色盘自定义。HDR 高亮：按下时用屏幕扩展亮度，开启后不再显示按键三角；\(hdrSupportHint) 保留时长：抬手后键面维持按下色的时间。回删速度：长按删除键的连删节奏。")
+            }
+            .onChange(of: accentHex) { value in
+                // 写入 App Group，键盘扩展下次出现时生效
+                KeyboardPrefs.accentColorHex = value
+            }
         }
-        .navigationTitle("外观与触感")
+        .navigationTitle("外观触感")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             accentHex = KeyboardPrefs.accentColorHex
             hapticEnabled = KeyboardPrefs.hapticEnabled
             hapticLevel = KeyboardPrefs.hapticIntensityLevel
+            pressHoldMillis = KeyboardPrefs.keyPressHoldMillis
+            deleteRepeatLevel = KeyboardPrefs.deleteRepeatLevel
+            hdrKeyPress = KeyboardPrefs.hdrKeyPressEnabled
+            centerCandidates = KeyboardPrefs.centerCandidatesOnWideScreen
         }
+    }
+
+    /// HDR 是否可用的一句话提示，拼进按键反馈分组的脚注
+    private var hdrSupportHint: String {
+        let screen = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen }
+            .first
+        guard let screen else { return "本机不支持。" }
+        // potentialEDRHeadroom 大于 1 表示屏幕能显示超过 SDR 白的亮度
+        return screen.potentialEDRHeadroom > 1.01 ? "亮度受限时自动退回普通按下色。" : "本机不支持，打开也不会更亮。"
     }
 }
 

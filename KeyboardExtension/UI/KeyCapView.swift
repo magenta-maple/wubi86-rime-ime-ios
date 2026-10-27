@@ -296,9 +296,22 @@ final class KeyCapView: UIControl {
     private func refreshColors() {
         let pressed = isHighlighted || isSelected || isSpaceCursorMode || deleteArmed
         let base = spec.isSpecial ? theme.specialKeyFill : theme.keyFill
+        let pressedFill = spec.isSpecial ? theme.specialKeyPressedFill : theme.keyPressedFill
         if pressed {
-            faceView.backgroundColor = spec.isSpecial ? theme.keyFill : theme.specialKeyFill
+            // 真正按下的瞬间才用 HDR 高亮；闩住的修饰键保持普通按下色
+            let hdrEligible = isHighlighted || isSpaceCursorMode || deleteArmed
+            if hdrEligible,
+               KeyboardPrefs.hdrKeyPressEnabled,
+               let hdr = KeyPressEDR.highlightColor(accent: theme.accent, screen: window?.windowScene?.screen) {
+                // 扩展亮度色要配合 EDR 标记才会被显示出来
+                KeyPressEDR.setExtendedRange(true, on: faceView.layer)
+                faceView.layer.backgroundColor = hdr
+            } else {
+                KeyPressEDR.setExtendedRange(false, on: faceView.layer)
+                faceView.backgroundColor = pressedFill
+            }
         } else {
+            KeyPressEDR.setExtendedRange(false, on: faceView.layer)
             faceView.backgroundColor = base
         }
         // 下滑时主字号显示次要字符，颜色用主色
@@ -324,6 +337,36 @@ final class KeyCapView: UIControl {
         didSet { refreshColors() }
     }
 
+    // MARK: - 按下态保留
+
+    /// 抬手后延时恢复的计时；连按时先取消上一轮，避免旧计时把新的按下态提前清掉
+    private var highlightHoldWork: DispatchWorkItem?
+
+    /// 抬手后按设置保留一段按下色，再恢复原键面
+    private func holdHighlightAfterRelease() {
+        highlightHoldWork?.cancel()
+        let duration = KeyboardPrefs.keyPressHoldDuration
+        guard duration > 0 else {
+            highlightHoldWork = nil
+            isHighlighted = false
+            refreshColors()
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.highlightHoldWork = nil
+            self.isHighlighted = false
+        }
+        highlightHoldWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+    }
+
+    /// 新的按下开始时取消还没到期的保留
+    private func cancelHighlightHold() {
+        highlightHoldWork?.cancel()
+        highlightHoldWork = nil
+    }
+
     // Command 等修饰键闩住时保持按下外观
     func setLatched(_ latched: Bool) {
         guard isSelected != latched else { return }
@@ -334,6 +377,7 @@ final class KeyCapView: UIControl {
     // MARK: - 回删
 
     private func beginDeletePress() {
+        cancelHighlightHold()
         deleteArmed = true
         deleteRepeatActive = false
         // 先触感，再改按下色和连删计时。首删在回调里排队，不挡这一下震动
@@ -349,7 +393,8 @@ final class KeyCapView: UIControl {
         deleteRepeatTimer = timer
     }
 
-    private func finishDeletePress() {
+    // holdHighlight 为 false 表示触摸被取消，直接恢复键面
+    private func finishDeletePress(holdHighlight: Bool = true) {
         deleteRepeatTimer?.invalidate()
         deleteRepeatTimer = nil
         if deleteRepeatActive {
@@ -357,8 +402,14 @@ final class KeyCapView: UIControl {
             deleteRepeatActive = false
         }
         deleteArmed = false
-        isHighlighted = false
-        refreshColors()
+        if holdHighlight {
+            // 抬起后仍按设置保留按下色
+            holdHighlightAfterRelease()
+        } else {
+            cancelHighlightHold()
+            isHighlighted = false
+            refreshColors()
+        }
     }
 
     // MARK: - 其它键（UIControl）
@@ -391,13 +442,15 @@ final class KeyCapView: UIControl {
 
     func cancelRoutedTouch() {
         if case .delete = spec.action {
-            finishDeletePress()
+            // 触摸被系统取消，不做保留高亮
+            finishDeletePress(holdHighlight: false)
         } else {
             handleTouchCancel()
         }
     }
 
     private func handleTouchDown() {
+        cancelHighlightHold()
         // 触感在换色之前。换色会同步改多个 label，会把震动往后推
         onTouchDown?(self)
         shouldCommitSecondary = false
@@ -416,19 +469,23 @@ final class KeyCapView: UIControl {
     private func handleTouchUpInside() {
         spaceLongPressTimer?.invalidate()
         spaceLongPressTimer = nil
-        defer {
-            isHighlighted = false
-            shouldCommitSecondary = false
-            refreshColors()
-        }
         if isSpaceCursorMode {
             endSpaceCursorMode()
+            shouldCommitSecondary = false
+            // 仍是按下态，先把键面文字恢复成主字符再保留高亮
+            refreshColors()
+            holdHighlightAfterRelease()
             return
         }
         onTouchUp?(self)
+        shouldCommitSecondary = false
+        refreshColors()
+        // 抬手不立刻恢复键面，按设置保留一段按下态
+        holdHighlightAfterRelease()
     }
 
     private func handleTouchCancel() {
+        cancelHighlightHold()
         spaceLongPressTimer?.invalidate()
         spaceLongPressTimer = nil
         if isSpaceCursorMode {
@@ -522,7 +579,8 @@ final class KeyCapView: UIControl {
             return
         }
         if case .delete = spec.action {
-            finishDeletePress()
+            // 触摸被系统取消，不做保留高亮
+            finishDeletePress(holdHighlight: false)
         } else {
             handleTouchCancel()
         }

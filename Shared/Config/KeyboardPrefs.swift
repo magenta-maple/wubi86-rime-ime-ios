@@ -18,6 +18,14 @@ enum KeyboardPrefs {
     private static let clearEmptyCodeKey = "keyboard.emptyCode.clear"
     private static let enterClearsCodeKey = "keyboard.enter.clearsCode"
     private static let showCandidateCommentKey = "keyboard.candidate.showComment"
+    /// iPad 候选少于栏宽时是否居中（默认关，左对齐）
+    private static let centerCandidatesOnPadKey = "keyboard.candidate.centerOnPad"
+    /// 抬起后键面保留按下色的时长（毫秒）
+    private static let keyPressHoldMillisKey = "keyboard.keyPress.holdMillis"
+    /// 长按回删的连删速度档位（0 慢 … 4 极快）
+    private static let deleteRepeatLevelKey = "keyboard.delete.repeatLevel"
+    /// 按下键面时是否用 HDR（EDR）高亮
+    private static let hdrKeyPressKey = "keyboard.keyPress.hdr"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -152,6 +160,15 @@ enum KeyboardPrefs {
         set { defaults.set(newValue, forKey: showCandidateCommentKey) }
     }
 
+    /// 大宽屏（iPad 等）候选少于栏宽时是否居中。默认关，左对齐
+    static var centerCandidatesOnWideScreen: Bool {
+        get {
+            if defaults.object(forKey: centerCandidatesOnPadKey) == nil { return false }
+            return defaults.bool(forKey: centerCandidatesOnPadKey)
+        }
+        set { defaults.set(newValue, forKey: centerCandidatesOnPadKey) }
+    }
+
     /// 回车清码：编码中按回车只清空编码，不把编码字母上屏。默认关，与 Rime 的默认回车行为一致
     static var enterClearsCode: Bool {
         get {
@@ -159,6 +176,87 @@ enum KeyboardPrefs {
             return defaults.bool(forKey: enterClearsCodeKey)
         }
         set { defaults.set(newValue, forKey: enterClearsCodeKey) }
+    }
+
+    /// 按下态保留时长上限（毫秒），设置页滑杆按 20ms 一档
+    static let keyPressHoldMaxMillis = 400
+    /// 默认保留 80ms，和系统键盘抬手后的短暂高亮相近
+    static let keyPressHoldDefaultMillis = 80
+
+    /// 抬起后键面保留按下色的时长。0 表示抬手立即恢复
+    static var keyPressHoldMillis: Int {
+        get {
+            guard defaults.object(forKey: keyPressHoldMillisKey) != nil else {
+                return keyPressHoldDefaultMillis
+            }
+            let raw = defaults.integer(forKey: keyPressHoldMillisKey)
+            return min(keyPressHoldMaxMillis, max(0, raw))
+        }
+        set {
+            let clamped = min(keyPressHoldMaxMillis, max(0, newValue))
+            defaults.set(clamped, forKey: keyPressHoldMillisKey)
+        }
+    }
+
+    /// 供按键抬手后延时使用
+    static var keyPressHoldDuration: TimeInterval {
+        TimeInterval(keyPressHoldMillis) / 1000
+    }
+
+    /// 回删连删速度的最高档位（0 慢 … 4 极快）
+    static let deleteRepeatMaxLevel = 4
+    /// 默认档位：与原固定 85 毫秒一拍一致
+    static let deleteRepeatDefaultLevel = 2
+    /// 各档位连删间隔（毫秒），档位越高越快
+    private static let deleteRepeatIntervalsMillis = [150, 115, 85, 60, 40]
+
+    /// 长按删除键的连删速度档位，默认 2（每 85 毫秒删一个字）
+    static var deleteRepeatLevel: Int {
+        get {
+            guard defaults.object(forKey: deleteRepeatLevelKey) != nil else {
+                return deleteRepeatDefaultLevel
+            }
+            return min(deleteRepeatMaxLevel, max(0, defaults.integer(forKey: deleteRepeatLevelKey)))
+        }
+        set {
+            defaults.set(min(deleteRepeatMaxLevel, max(0, newValue)), forKey: deleteRepeatLevelKey)
+        }
+    }
+
+    /// 按档位换算连删间隔（秒），供键盘扩展的连删定时器使用
+    static func deleteRepeatInterval(for level: Int) -> TimeInterval {
+        let index = min(deleteRepeatMaxLevel, max(0, level))
+        return TimeInterval(deleteRepeatIntervalsMillis[index]) / 1000
+    }
+
+    /// 当前设置下的连删间隔（秒）
+    static var deleteRepeatInterval: TimeInterval {
+        deleteRepeatInterval(for: deleteRepeatLevel)
+    }
+
+    /// 档位展示名
+    static func deleteRepeatTitle(for level: Int) -> String {
+        switch min(deleteRepeatMaxLevel, max(0, level)) {
+        case 0: return "慢"
+        case 1: return "稍慢"
+        case 3: return "快"
+        case 4: return "极快"
+        default: return "默认"
+        }
+    }
+
+    /// 当前档位展示名
+    static var deleteRepeatTitle: String {
+        deleteRepeatTitle(for: deleteRepeatLevel)
+    }
+
+    /// 按下时用 HDR 高亮，键面亮度超过普通白色。默认关，只有 HDR 屏才看得出差别
+    static var hdrKeyPressEnabled: Bool {
+        get {
+            if defaults.object(forKey: hdrKeyPressKey) == nil { return false }
+            return defaults.bool(forKey: hdrKeyPressKey)
+        }
+        set { defaults.set(newValue, forKey: hdrKeyPressKey) }
     }
 
     /// 按键按下三角颜色（6 位 RGB hex，无 #）
