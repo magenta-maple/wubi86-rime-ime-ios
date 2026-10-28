@@ -613,6 +613,7 @@ private struct LookAndFeelSettingsView: View {
 /// 输入习惯：五笔打码、符号键盘行为 + 标点改键（同页展开，不再套一层）
 private struct InputBehaviorSettingsView: View {
     @State private var closeSymbolPage = KeyboardPrefs.closesSymbolPageAfterInput
+    @State private var autoSelectUniqueFourCode = KeyboardPrefs.autoSelectUniqueFourCode
     @State private var clearEmptyCode = KeyboardPrefs.clearEmptyCode
     @State private var enterClearsCode = KeyboardPrefs.enterClearsCode
     @State private var showCandidateComment = KeyboardPrefs.showCommentInPanel
@@ -623,6 +624,10 @@ private struct InputBehaviorSettingsView: View {
                 Toggle("显示候选备注", isOn: $showCandidateComment)
                     .onChange(of: showCandidateComment) { value in
                         KeyboardPrefs.showCommentInPanel = value
+                    }
+                Toggle("四码唯一上屏", isOn: $autoSelectUniqueFourCode)
+                    .onChange(of: autoSelectUniqueFourCode) { value in
+                        KeyboardPrefs.autoSelectUniqueFourCode = value
                     }
                 Toggle("空码清空", isOn: $clearEmptyCode)
                     .onChange(of: clearEmptyCode) { value in
@@ -635,7 +640,7 @@ private struct InputBehaviorSettingsView: View {
             } header: {
                 Text("五笔打码")
             } footer: {
-                Text("显示候选备注：优先显示 Rime 的 comment，没有时显示码表第四列备注。空码清空：打满四码仍无候选时自动清空编码。回车清码：编码中按回车只清空编码，不上屏字母。设置立即生效；z 开头的拼音反查和 date / time 等预置编码不受影响。")
+                Text("单独按 z 可调出上次上屏的字词，空格上屏；后面再打拼音则反查。四码唯一上屏默认关闭。空码清空、回车清码同样默认关闭。")
             }
 
             Section {

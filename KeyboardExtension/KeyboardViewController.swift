@@ -79,6 +79,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var displayedCandidateComments: [String] = []
     /// 展示列表前缀中特殊候选数量（不走 Rime select）
     private var specialCandidateCount = 0
+    /// 最近一次候选上屏，单独按 z 时放到候选首位
+    private var lastCommitText = ""
     /// 标点候选。非空时候选栏展示这些符号，不走 Rime。
     private var punctSymbols: [String] = []
     /// 中文引号、单引号：第一次前引号，第二次后引号。
@@ -268,6 +270,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     /// 引擎队列上启动或重部署。和 processKey 串行，避免和正在输入的会话并发。
     private func startEngineOnQueue() {
+        // 先同步方案并关掉旧的 auto_select，再读部署标记，避免本轮仍按四码唯一上屏
+        _ = RimeResourceDeployer.syncBundledResourcesIfNeeded()
         let needsDeploy = UserDictWriter.consumeNeedsDeploy()
         if needsDeploy, engine.isReady {
             if engine.redeploy() {
@@ -350,6 +354,21 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
                 texts: special + rimeTexts,
                 comments: Array(repeating: "", count: special.count) + rimeComments,
                 specialCount: special.count
+            )
+        } else if Self.isSoloZ(code(for: preedit)), !lastCommitText.isEmpty {
+            // 单独按 z：上次上屏排在首位，继续打拼音仍走反查
+            let notes = candidateComments(rime: rimeComments, texts: rimeTexts, preedit: preedit)
+            var restTexts: [String] = []
+            var restComments: [String] = []
+            for i in rimeTexts.indices where rimeTexts[i] != lastCommitText {
+                restTexts.append(rimeTexts[i])
+                restComments.append(notes.indices.contains(i) ? notes[i] : "")
+            }
+            paint = CandidatePaint(
+                preedit: preedit,
+                texts: [lastCommitText] + restTexts,
+                comments: [""] + restComments,
+                specialCount: 1
             )
         } else {
             paint = CandidatePaint(
@@ -448,10 +467,26 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         engine.clearComposition()
     }
 
+    // 四码唯一：打满四码且整表只有一个候选时上屏第一项
+    private func applyUniqueFourCodeSelect() {
+        guard KeyboardPrefs.autoSelectUniqueFourCode else { return }
+        guard engine.isReady, let snap = engine.peekSnapshot(), snap.isComposing else { return }
+        let preedit = snap.preedit ?? ""
+        guard Self.isFullFourCode(code(for: preedit)) else { return }
+        guard DateTimeCandidates.candidates(for: preedit) == nil else { return }
+        guard engine.allCandidates().count == 1 else { return }
+        _ = engine.selectCandidate(index: 0)
+    }
+
     // 当前实际输入的编码
     private func code(for preedit: String) -> String {
         let typed = engine.rawInput()
         return typed.isEmpty ? preedit : typed
+    }
+
+    // 编码恰好是单独一个 z，用来重复上次上屏
+    private static func isSoloZ(_ code: String) -> Bool {
+        code.count == 1 && code.lowercased() == "z"
     }
 
     // 恰好四码字母且不以 z 开头（z 是反查前缀）
@@ -467,6 +502,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             return
         }
         if let text = engine.commitText(), !text.isEmpty {
+            lastCommitText = text
             performUI { self.insertCommittedText(text) }
         }
         publishCandidates()
@@ -753,6 +789,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if index < flags.specialCount {
             let text = flags.displayed[index]
             engine.clearComposition()
+            lastCommitText = text
             performUI { self.insertCommittedText(text) }
             publishCandidates()
             return
@@ -871,6 +908,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if scalar.isASCII, code >= 32, code < 127 {
             _ = engine.processKey(code, modifiers: 0)
             applyEmptyCodeClear()
+            applyUniqueFourCodeSelect()
             consumeCommit()
             if onNumOrSym {
                 performUI { self.scheduleReturnToLetters() }

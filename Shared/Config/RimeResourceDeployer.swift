@@ -42,10 +42,29 @@ enum RimeResourceDeployer {
                 atPath: user.appendingPathComponent("wubi86_jidian.dict.yaml").path
             )
             if schemaOK && dictOK {
+                disableSchemaAutoSelectIfNeeded(at: user)
                 return (user, user)
             }
         }
-        return try? forceSyncBundledResources(overwriteUserDict: false)
+        guard let dirs = try? forceSyncBundledResources(overwriteUserDict: false) else { return nil }
+        disableSchemaAutoSelectIfNeeded(at: dirs.user)
+        return dirs
+    }
+
+    // 已安装用户目录里的方案仍可能是旧的 auto_select: true，关掉后四码唯一才交给设置开关
+    @discardableResult
+    static func disableSchemaAutoSelectIfNeeded(at root: URL) -> Bool {
+        let url = root.appendingPathComponent(schemaFileName)
+        guard var text = try? String(contentsOf: url, encoding: .utf8),
+              text.contains("auto_select: true") else { return false }
+        text = text.replacingOccurrences(of: "auto_select: true", with: "auto_select: false")
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            UserDictWriter.markNeedsDeploy()
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// 强制把内置方案拷到用户目录

@@ -17,6 +17,7 @@ enum KeyboardPrefs {
     private static let candidateRankStepKey = "keyboard.candidateRank.step"
     private static let clearEmptyCodeKey = "keyboard.emptyCode.clear"
     private static let enterClearsCodeKey = "keyboard.enter.clearsCode"
+    private static let autoSelectUniqueFourCodeKey = "keyboard.fourCode.autoSelectUnique"
     private static let showCandidateCommentKey = "keyboard.candidate.showComment"
     /// iPad 候选少于栏宽时是否居中（默认关，左对齐）
     private static let centerCandidatesOnPadKey = "keyboard.candidate.centerOnPad"
@@ -140,6 +141,15 @@ enum KeyboardPrefs {
     static var candidateRankStep: Int {
         get { defaults.integer(forKey: candidateRankStepKey) == 10 ? 10 : 5 }
         set { defaults.set(newValue == 10 ? 10 : 5, forKey: candidateRankStepKey) }
+    }
+
+    /// 四码唯一：打满四码且只有一个候选时自动上屏。默认关
+    static var autoSelectUniqueFourCode: Bool {
+        get {
+            if defaults.object(forKey: autoSelectUniqueFourCodeKey) == nil { return false }
+            return defaults.bool(forKey: autoSelectUniqueFourCodeKey)
+        }
+        set { defaults.set(newValue, forKey: autoSelectUniqueFourCodeKey) }
     }
 
     /// 空码清空：打满四码仍没有候选时清空编码。默认关，与方案里的 auto_clear 注释状态一致

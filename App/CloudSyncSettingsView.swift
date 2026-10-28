@@ -115,21 +115,23 @@ struct CloudSyncSettingsView: View {
                 }
             }
 
-            Section {
-                if let url = WubiCloudConfig.registerURL {
-                    Link(destination: url) {
-                        Label("在浏览器中使用邀请码注册", systemImage: "safari")
+            if account?.isLoggedIn != true {
+                Section {
+                    if let url = WubiCloudConfig.registerURL {
+                        Link(destination: url) {
+                            Label("在浏览器中使用邀请码注册", systemImage: "safari")
+                        }
                     }
-                }
-                if let url = WubiCloudConfig.registerApplyURL {
-                    Link(destination: url) {
-                        Label("在浏览器中申请注册", systemImage: "envelope")
+                    if let url = WubiCloudConfig.registerApplyURL {
+                        Link(destination: url) {
+                            Label("在浏览器中申请注册", systemImage: "envelope")
+                        }
                     }
+                } header: {
+                    Text("注册账号")
+                } footer: {
+                    Text("付费用户可先提交申请，审核通过后将收到邀请码邮件；已有邀请码可直接打开注册页。")
                 }
-            } header: {
-                Text("注册账号")
-            } footer: {
-                Text("付费用户可先提交申请，审核通过后将收到邀请码邮件；已有邀请码可直接打开注册页。")
             }
 
             // 账号数据：放在注册账号下方；删除云端备份或注销账号，统一走二次确认
