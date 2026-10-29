@@ -143,10 +143,10 @@ enum KeyboardPrefs {
         set { defaults.set(newValue == 10 ? 10 : 5, forKey: candidateRankStepKey) }
     }
 
-    /// 四码唯一：打满四码且只有一个候选时自动上屏。默认关
+    /// 四码唯一：打满四码且只有一个候选时自动上屏。默认开
     static var autoSelectUniqueFourCode: Bool {
         get {
-            if defaults.object(forKey: autoSelectUniqueFourCodeKey) == nil { return false }
+            if defaults.object(forKey: autoSelectUniqueFourCodeKey) == nil { return true }
             return defaults.bool(forKey: autoSelectUniqueFourCodeKey)
         }
         set { defaults.set(newValue, forKey: autoSelectUniqueFourCodeKey) }

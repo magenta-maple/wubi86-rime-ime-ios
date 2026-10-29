@@ -640,7 +640,7 @@ private struct InputBehaviorSettingsView: View {
             } header: {
                 Text("五笔打码")
             } footer: {
-                Text("单独按 z 可调出上次上屏的字词，空格上屏；后面再打拼音则反查。四码唯一上屏默认关闭。空码清空、回车清码同样默认关闭。")
+                Text("单独按 z 可调出上次上屏的字词，空格上屏；后面再打拼音则反查。四码唯一上屏默认开启。空码清空、回车清码默认关闭。")
             }
 
             Section {
