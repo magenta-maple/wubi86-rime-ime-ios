@@ -38,6 +38,15 @@ final class TextProxyAdapter {
         }
     }
 
+    func deleteForward(times: Int = 1) {
+        guard let proxy else { return }
+        for _ in 0..<max(times, 1) {
+            guard let after = proxy.documentContextAfterInput, !after.isEmpty else { continue }
+            proxy.adjustTextPosition(byCharacterOffset: 1)
+            proxy.deleteBackward()
+        }
+    }
+
     /// 按字符偏移移动光标（空格长按左右滑）
     func adjustTextPosition(by offset: Int) {
         guard offset != 0 else { return }

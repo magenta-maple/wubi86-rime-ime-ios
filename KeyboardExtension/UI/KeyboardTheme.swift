@@ -79,19 +79,22 @@ enum KeyPressEDR {
         KeyboardPrefs.hdrKeyPressEnabled && isSupported(screen)
     }
 
-    /// 生成按下高亮色；屏幕不支持时返回 nil，交给普通按下色
-    static func highlightColor(accent: UIColor, screen: UIScreen?) -> CGColor? {
+    /// 生成按下高亮色；屏幕不支持时返回 nil，交给普通按下色。
+    /// brightnessLevel 为空时用当前设置档位（设置页预览可传入滑动中的档）
+    static func highlightColor(accent: UIColor, screen: UIScreen?, brightnessLevel: Int? = nil) -> CGColor? {
         guard let screen, isSupported(screen) else { return nil }
         // 用屏幕潜力而不是当前余量：刚打开 EDR 图层时余量还没抬起来，算出来的亮度会偏低。
         // 超出实际余量的部分由系统压回，不会过曝
-        let cap = min(1.8, max(1.0, screen.potentialEDRHeadroom))
+        let level = brightnessLevel ?? KeyboardPrefs.hdrBrightnessLevel
+        let intensity = KeyboardPrefs.hdrBrightnessMultiplier(for: level)
+        let cap = min(intensity, max(1.0, screen.potentialEDRHeadroom))
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
         guard accent.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
         // 只留一点强调色调、整体偏白，按下像「闪一下」而不是整块键面变红
         let tint: CGFloat = 0.35
         let components: [CGFloat] = [r, g, b].map { channel in
             let mixed = channel * tint + (1 - tint)
-            return min(cap, mixed * 1.5)
+            return min(cap, mixed * intensity)
         }
         // 必须用扩展色域，分量才能超过 1.0
         guard let space = CGColorSpace(name: CGColorSpace.extendedSRGB) else { return nil }

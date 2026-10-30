@@ -3,12 +3,18 @@ import UIKit
 /// 按键语义（与显示文案解耦）
 enum KeyAction: Equatable {
     case character(String)
+    /// 下滑次要字符等：清组词后直出，不走 Rime（避免数字被当成选词）
+    case literal(String)
     case space
     case returnKey
     case delete
+    /// 向前删除（Magic Keyboard 顶排 delete.right）
+    case deleteForward
     case shift
     case switchToLetters
     case switchToNumbers
+    /// 长按 123 进入的拨号/计算器风数字页
+    case switchToNumpad
     case switchToSymbols
     /// 中英文切换
     case toggleLanguage
@@ -29,6 +35,8 @@ enum KeyboardPage: Int {
     case letters
     case numbers
     case symbols
+    /// 拨号盘式 3×3 数字页（长按 123 进入）
+    case numpad
 }
 
 /// 键面主标题锚点（iPad 功能键贴近系统贴边）

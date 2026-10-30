@@ -40,6 +40,8 @@ final class KeyCapView: UIControl {
     var onTouchUp: ((KeyCapView) -> Void)?
     var onLongPressBegan: ((KeyCapView) -> Void)?
     var onLongPressEnded: ((KeyCapView) -> Void)?
+    /// 123 等功能键长按（与回删连按分开）
+    var onActionLongPress: ((KeyCapView) -> Void)?
     var onSpaceCursorStep: ((Int) -> Void)?
     var onSpaceCursorBegan: (() -> Void)?
     var onSpaceCursorEnded: (() -> Void)?
@@ -51,6 +53,8 @@ final class KeyCapView: UIControl {
     private var deleteRepeatActive = false
 
     private var spaceLongPressTimer: Timer?
+    private var actionLongPressTimer: Timer?
+    private var actionLongPressFired = false
     private var isSpaceCursorMode = false
     private var lastTouchScreenX: CGFloat = 0
     private var touchStartY: CGFloat = 0
@@ -58,6 +62,8 @@ final class KeyCapView: UIControl {
     private let spaceCursorStepWidth: CGFloat = 10
     /// 按下后多久进入连删
     private let deleteRepeatDelay: TimeInterval = 0.2
+    /// 123 长按进拨号盘
+    private let actionLongPressDelay: TimeInterval = 0.4
     private let flickDistance: CGFloat = 14
 
     init(spec: KeySpec, faceInsets: UIEdgeInsets = KeyCapView.defaultFaceInsets) {
@@ -327,7 +333,13 @@ final class KeyCapView: UIControl {
             flickLabel.alpha = 1
         }
         capsDotLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
-        let flickAlpha: CGFloat = spec.stacksGlyphs ? 0.9 : 0.45
+        // iPad 附加字符更浅，避免盖住主键字母
+        let flickAlpha: CGFloat = {
+            if KeyboardMetrics.isPad {
+                return spec.stacksGlyphs ? 0.5 : 0.28
+            }
+            return spec.stacksGlyphs ? 0.9 : 0.45
+        }()
         flickLabel.textColor = theme.keyTitle.withAlphaComponent(flickAlpha)
         badgeLabel.textColor = theme.keyTitle.withAlphaComponent(0.4)
         iconView.tintColor = spec.imageTint ?? theme.keyTitle
@@ -454,6 +466,7 @@ final class KeyCapView: UIControl {
         // 触感在换色之前。换色会同步改多个 label，会把震动往后推
         onTouchDown?(self)
         shouldCommitSecondary = false
+        actionLongPressFired = false
         isHighlighted = true
         if case .space = spec.action {
             spaceLongPressTimer?.invalidate()
@@ -463,16 +476,50 @@ final class KeyCapView: UIControl {
             }
             RunLoop.main.add(timer, forMode: .common)
             spaceLongPressTimer = timer
+        } else if supportsActionLongPress {
+            beginActionLongPressTimer()
         }
+    }
+
+    // 123 / .?123：长按进拨号数字页
+    private var supportsActionLongPress: Bool {
+        if case .switchToNumbers = spec.action { return onActionLongPress != nil }
+        return false
+    }
+
+    private func beginActionLongPressTimer() {
+        actionLongPressTimer?.invalidate()
+        let timer = Timer(timeInterval: actionLongPressDelay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.actionLongPressFired = true
+            self.actionLongPressTimer = nil
+            self.onActionLongPress?(self)
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        actionLongPressTimer = timer
+    }
+
+    private func cancelActionLongPressTimer() {
+        actionLongPressTimer?.invalidate()
+        actionLongPressTimer = nil
     }
 
     private func handleTouchUpInside() {
         spaceLongPressTimer?.invalidate()
         spaceLongPressTimer = nil
+        cancelActionLongPressTimer()
         if isSpaceCursorMode {
             endSpaceCursorMode()
             shouldCommitSecondary = false
             // 仍是按下态，先把键面文字恢复成主字符再保留高亮
+            refreshColors()
+            holdHighlightAfterRelease()
+            return
+        }
+        // 长按已切到拨号盘，抬起不再走单击进 123 页
+        if actionLongPressFired {
+            actionLongPressFired = false
+            shouldCommitSecondary = false
             refreshColors()
             holdHighlightAfterRelease()
             return
@@ -488,6 +535,8 @@ final class KeyCapView: UIControl {
         cancelHighlightHold()
         spaceLongPressTimer?.invalidate()
         spaceLongPressTimer = nil
+        cancelActionLongPressTimer()
+        actionLongPressFired = false
         if isSpaceCursorMode {
             endSpaceCursorMode()
         }
@@ -502,6 +551,8 @@ final class KeyCapView: UIControl {
         let flicked = dy >= flickDistance
         guard flicked != shouldCommitSecondary else { return }
         shouldCommitSecondary = flicked
+        // 一旦下滑选次要字符，取消功能键长按，避免误进拨号盘
+        if flicked { cancelActionLongPressTimer() }
         refreshColors()
     }
 

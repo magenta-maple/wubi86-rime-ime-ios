@@ -27,6 +27,8 @@ enum KeyboardPrefs {
     private static let deleteRepeatLevelKey = "keyboard.delete.repeatLevel"
     /// 按下键面时是否用 HDR（EDR）高亮
     private static let hdrKeyPressKey = "keyboard.keyPress.hdr"
+    /// HDR 按下亮度档位（0 弱 … 4 最亮）
+    private static let hdrBrightnessLevelKey = "keyboard.keyPress.hdr.brightness"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -127,11 +129,11 @@ enum KeyboardPrefs {
         hapticIntensityLevel >= 3
     }
 
-    /// 数字或符号页上点下数字、标点、符号后，是否回到字母页。默认开。
+    /// 数字或符号页上点下数字、标点、符号后，是否回到字母页。默认关。
     /// 数字页上的「.」「:」仍留在当前页，方便接着输入小数和时间。
     static var closesSymbolPageAfterInput: Bool {
         get {
-            if defaults.object(forKey: dismissSymbolPageKey) == nil { return true }
+            if defaults.object(forKey: dismissSymbolPageKey) == nil { return false }
             return defaults.bool(forKey: dismissSymbolPageKey)
         }
         set { defaults.set(newValue, forKey: dismissSymbolPageKey) }
@@ -267,6 +269,53 @@ enum KeyboardPrefs {
             return defaults.bool(forKey: hdrKeyPressKey)
         }
         set { defaults.set(newValue, forKey: hdrKeyPressKey) }
+    }
+
+    /// HDR 亮度最高档位（弱…最亮）
+    static let hdrBrightnessMaxLevel = 4
+    /// 默认档位对应原先写死的约 1.5 倍
+    static let hdrBrightnessDefaultLevel = 2
+    /// 各档相对 SDR 白的 EDR 倍率
+    private static let hdrBrightnessMultipliers: [CGFloat] = [1.15, 1.35, 1.5, 1.7, 1.9]
+
+    /// HDR 按下亮度档位：0 弱 / 1 稍弱 / 2 默认 / 3 亮 / 4 最亮
+    static var hdrBrightnessLevel: Int {
+        get {
+            guard defaults.object(forKey: hdrBrightnessLevelKey) != nil else {
+                return hdrBrightnessDefaultLevel
+            }
+            return min(hdrBrightnessMaxLevel, max(0, defaults.integer(forKey: hdrBrightnessLevelKey)))
+        }
+        set {
+            defaults.set(min(hdrBrightnessMaxLevel, max(0, newValue)), forKey: hdrBrightnessLevelKey)
+        }
+    }
+
+    /// 按档位换算 EDR 亮度倍率，供按下高亮色计算
+    static func hdrBrightnessMultiplier(for level: Int) -> CGFloat {
+        let index = min(hdrBrightnessMaxLevel, max(0, level))
+        return hdrBrightnessMultipliers[index]
+    }
+
+    /// 当前设置下的 EDR 亮度倍率
+    static var hdrBrightnessMultiplier: CGFloat {
+        hdrBrightnessMultiplier(for: hdrBrightnessLevel)
+    }
+
+    /// 档位展示名
+    static func hdrBrightnessTitle(for level: Int) -> String {
+        switch min(hdrBrightnessMaxLevel, max(0, level)) {
+        case 0: return "弱"
+        case 1: return "稍弱"
+        case 3: return "亮"
+        case 4: return "最亮"
+        default: return "默认"
+        }
+    }
+
+    /// 当前档位展示名
+    static var hdrBrightnessTitle: String {
+        hdrBrightnessTitle(for: hdrBrightnessLevel)
     }
 
     /// 按键按下三角颜色（6 位 RGB hex，无 #）

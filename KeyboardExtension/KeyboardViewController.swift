@@ -18,6 +18,8 @@ private struct InputFlags {
     var upper = false
     var onSymbolPage = false
     var onNumberPage = false
+    /// 拨号盘页：数字直出且不自动回到字母页
+    var onNumpadPage = false
     var punct: [String] = []
     var displayed: [String] = []
     var specialCount = 0
@@ -309,7 +311,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         if flags.addWord, flags.editingCode { return false }
         if !pendingRimeKeys.isEmpty {
             switch key {
-            case .character, .space, .delete, .returnKey: return true
+            case .character, .space, .delete, .deleteForward, .returnKey: return true
             default: return false
             }
         }
@@ -524,7 +526,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     func keyboardView(_ view: SystemLikeKeyboardView, didTap key: KeyAction) {
         switch key {
-        case .shift, .switchToLetters, .switchToNumbers, .switchToSymbols,
+        case .shift, .switchToLetters, .switchToNumbers, .switchToNumpad, .switchToSymbols,
              .command, .dismiss, .nextInputMode, .dictation, .noop:
             handleImmediate(key)
         case .toggleLanguage:
@@ -615,6 +617,8 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             keyboardView.setPage(.letters)
         case .switchToNumbers:
             keyboardView.setPage(.numbers)
+        case .switchToNumpad:
+            keyboardView.setPage(.numpad)
         case .switchToSymbols:
             keyboardView.setPage(.symbols)
         case .nextInputMode:
@@ -655,7 +659,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     private func consumesCommand(_ key: KeyAction) -> Bool {
         switch key {
-        case .character, .space, .returnKey, .delete, .tab:
+        case .character, .literal, .space, .returnKey, .delete, .deleteForward, .tab:
             return true
         default:
             return false
@@ -700,17 +704,23 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         flags.editingCode = keyboardView.isEditingAddWordCode
         flags.english = keyboardView.isEnglishMode
         flags.upper = keyboardView.isUppercaseChordActive
-        flags.onSymbolPage = keyboardView.page == .numbers || keyboardView.page == .symbols
-        flags.onNumberPage = keyboardView.page == .numbers
+        flags.onSymbolPage = keyboardView.page == .numbers
+            || keyboardView.page == .symbols
+            || keyboardView.page == .numpad
+        flags.onNumberPage = keyboardView.page == .numbers || keyboardView.page == .numpad
+        flags.onNumpadPage = keyboardView.page == .numpad
         flags.punct = punctSymbols
         flags.displayed = displayedCandidates
         flags.specialCount = specialCandidateCount
         if case .key(let key, let command, let rankVisible) = job {
             flags.command = command
             flags.rankVisible = rankVisible
-            if case .character(let text) = key,
-               !flags.english,
-               PunctuationPrefs.item(for: text) != nil {
+            let punctKey: String? = {
+                if case .character(let text) = key { return text }
+                if case .literal(let text) = key { return text }
+                return nil
+            }()
+            if let text = punctKey, !flags.english, PunctuationPrefs.item(for: text) != nil {
                 flags.context = contextBeforeCaret(limit: 2)
             }
         }
@@ -743,12 +753,17 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         switch key {
         case .character(let text):
             handleCharacter(text, flags: flags)
+        case .literal(let text):
+            // 下滑次要字符：清组词后直出
+            handleLiteral(text, flags: flags)
         case .space:
             handleSpace(flags: flags)
         case .returnKey:
             handleReturn(flags: flags)
         case .delete:
             handleDelete(flags: flags)
+        case .deleteForward:
+            handleDeleteForward(flags: flags)
         case .toggleLanguage:
             if engine.isReady, engine.snapshot()?.isComposing == true {
                 engine.clearComposition()
@@ -848,17 +863,20 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             }
             return
         }
-        // 123 / 符号页的数字：必须直出。
-        if onNumOrSym, isDigit {
-            if engine.isReady, engine.snapshot()?.isComposing == true {
-                engine.clearComposition()
-                publishCandidates()
+        // 数字直出：符号/拨号页一律直出；字母页仅在未组词时直出（组词中交给 Rime 选词）
+        if isDigit {
+            let composing = engine.isReady && engine.snapshot()?.isComposing == true
+            if onNumOrSym || !composing {
+                if composing {
+                    engine.clearComposition()
+                    publishCandidates()
+                }
+                performUI {
+                    self.insertCommittedText(text)
+                    self.scheduleReturnToLetters()
+                }
+                return
             }
-            performUI {
-                self.insertCommittedText(text)
-                self.scheduleReturnToLetters()
-            }
-            return
         }
         // 中文 + Shift/Caps：大写字母直接上屏
         if flags.upper,
@@ -923,6 +941,39 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             }
             if onNumOrSym {
                 self.scheduleReturnToLetters()
+            }
+        }
+    }
+
+    // 下滑次要字符：组词中先清空，再直出（数字不会被 Rime 当成选词）
+    private func handleLiteral(_ text: String, flags: InputFlags) {
+        if flags.command {
+            handleCharacter(text, flags: flags)
+            return
+        }
+        if !flags.punct.isEmpty {
+            handleCharacterWhileChoosingPunctuation(text, flags: flags)
+            return
+        }
+        if flags.addWord, flags.editingCode {
+            clearCompositionOnQueue()
+            performUI { self.keyboardView.appendAddWordCode(text) }
+            return
+        }
+        if engine.isReady, engine.snapshot()?.isComposing == true {
+            engine.clearComposition()
+            publishCandidates()
+        }
+        if shouldApplyPunctuation(text, flags: flags) {
+            let context = flags.context
+            performUI { self.applyPunctuation(text, context: context) }
+            return
+        }
+        performUI {
+            if self.keyboardView.isAddWordMode {
+                self.keyboardView.appendAddWordText(text)
+            } else {
+                self.insertCommittedText(text)
             }
         }
     }
@@ -1176,6 +1227,18 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         } else {
             performUI { self.insertIntoHost("\n") }
         }
+    }
+
+    private func handleDeleteForward(flags: InputFlags) {
+        if sendCommandModifiedKey(0xffff, flags: flags) { return }
+        if flags.picking || flags.addWord || !flags.punct.isEmpty { return }
+        let composing = engine.isReady && !(engine.snapshot()?.preedit ?? "").isEmpty
+        if composing {
+            _ = engine.processKey(0xffff, modifiers: 0)
+            consumeCommit()
+            return
+        }
+        performUI { self.textProxy.deleteForward() }
     }
 
     private func handleDelete(flags: InputFlags) {

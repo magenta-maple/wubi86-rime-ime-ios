@@ -452,6 +452,7 @@ private struct LookAndFeelSettingsView: View {
     @State private var pressHoldMillis = KeyboardPrefs.keyPressHoldMillis
     @State private var deleteRepeatLevel = KeyboardPrefs.deleteRepeatLevel
     @State private var hdrKeyPress = KeyboardPrefs.hdrKeyPressEnabled
+    @State private var hdrBrightnessLevel = KeyboardPrefs.hdrBrightnessLevel
     @State private var centerCandidates = KeyboardPrefs.centerCandidatesOnWideScreen
 
     var body: some View {
@@ -520,6 +521,45 @@ private struct LookAndFeelSettingsView: View {
                     }
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
+                        Text("HDR 亮度")
+                        Spacer()
+                        Text(KeyboardPrefs.hdrBrightnessTitle(for: hdrBrightnessLevel))
+                            .foregroundStyle(.secondary)
+                    }
+                    // 预览不跟 disabled 走，避免整行降透明度把 EDR 高亮洗掉
+                    HDRKeyPressPreview(brightnessLevel: hdrBrightnessLevel, accentHex: accentHex)
+                        .frame(height: 52)
+                        .padding(.vertical, 2)
+                        .opacity(hdrKeyPress ? 1 : 0.45)
+                        .allowsHitTesting(false)
+                    HStack(spacing: 10) {
+                        Text("弱")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        VStack(spacing: 5) {
+                            Slider(
+                                value: Binding(
+                                    get: { Double(hdrBrightnessLevel) },
+                                    set: { hdrBrightnessLevel = Int($0.rounded()) }
+                                ),
+                                in: 0...Double(KeyboardPrefs.hdrBrightnessMaxLevel),
+                                step: 1
+                            )
+                            // 5 个档位，点上刻度避免看起来像无级调节
+                            SliderTickDots(count: KeyboardPrefs.hdrBrightnessMaxLevel + 1, selected: hdrBrightnessLevel)
+                        }
+                        Text("最亮")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .disabled(!hdrKeyPress)
+                }
+                .onChange(of: hdrBrightnessLevel) { value in
+                    // 键盘扩展每次按下时读倍率
+                    KeyboardPrefs.hdrBrightnessLevel = value
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
                         Text("按下态保留时长")
                         Spacer()
                         Text(pressHoldMillis <= 0 ? "关闭" : "\(pressHoldMillis) 毫秒")
@@ -579,7 +619,7 @@ private struct LookAndFeelSettingsView: View {
             } header: {
                 Text("按键反馈")
             } footer: {
-                Text("颜色：点色块选用，点末尾色盘自定义。HDR 高亮：按下时用屏幕扩展亮度，开启后不再显示按键三角；\(hdrSupportHint) 保留时长：抬手后键面维持按下色的时间。回删速度：长按删除键的连删节奏。")
+                Text("颜色：点色块选用，点末尾色盘自定义。HDR 高亮：按下时用屏幕扩展亮度，开启后不再显示按键三角；亮度可在弱到最亮间调节，超出屏幕余量时由系统压回；\(hdrSupportHint) 保留时长：抬手后键面维持按下色的时间。回删速度：长按删除键的连删节奏。")
             }
             .onChange(of: accentHex) { value in
                 // 写入 App Group，键盘扩展下次出现时生效
@@ -595,6 +635,7 @@ private struct LookAndFeelSettingsView: View {
             pressHoldMillis = KeyboardPrefs.keyPressHoldMillis
             deleteRepeatLevel = KeyboardPrefs.deleteRepeatLevel
             hdrKeyPress = KeyboardPrefs.hdrKeyPressEnabled
+            hdrBrightnessLevel = KeyboardPrefs.hdrBrightnessLevel
             centerCandidates = KeyboardPrefs.centerCandidatesOnWideScreen
         }
     }
@@ -864,6 +905,131 @@ private struct SchemeSettingsView: View {
                 }
             }
         }
+    }
+}
+
+/// HDR 亮度预览：几个普通键 + 一颗按下高亮键
+private struct HDRKeyPressPreview: UIViewRepresentable {
+    var brightnessLevel: Int
+    var accentHex: String
+
+    func makeUIView(context: Context) -> HDRKeyPressPreviewView {
+        HDRKeyPressPreviewView()
+    }
+
+    func updateUIView(_ uiView: HDRKeyPressPreviewView, context: Context) {
+        uiView.apply(
+            brightnessLevel: brightnessLevel,
+            accent: UIColor(rgbHex: accentHex) ?? KeyboardPrefs.accentColor
+        )
+    }
+}
+
+/// 迷你键行：Q / W(按下) / E / R，按下键走真实 EDR 色
+private final class HDRKeyPressPreviewView: UIView {
+    private let titles = ["Q", "W", "E", "R"]
+    private let pressedIndex = 1
+    private let faceViews: [UIView]
+    private let labels: [UILabel]
+    private var brightnessLevel = KeyboardPrefs.hdrBrightnessDefaultLevel
+    private var accent = KeyboardPrefs.accentColor
+
+    override init(frame: CGRect) {
+        var faces: [UIView] = []
+        var labs: [UILabel] = []
+        for title in titles {
+            let face = UIView()
+            face.layer.cornerRadius = 5.5
+            // 圆角靠 mask，避免 clipsToBounds 裁掉 EDR 高光
+            face.layer.masksToBounds = true
+            face.translatesAutoresizingMaskIntoConstraints = false
+
+            let label = UILabel()
+            label.text = title
+            label.font = .systemFont(ofSize: 17, weight: .regular)
+            label.textAlignment = .center
+            label.translatesAutoresizingMaskIntoConstraints = false
+            face.addSubview(label)
+            NSLayoutConstraint.activate([
+                label.centerXAnchor.constraint(equalTo: face.centerXAnchor),
+                label.centerYAnchor.constraint(equalTo: face.centerYAnchor),
+            ])
+            faces.append(face)
+            labs.append(label)
+        }
+        faceViews = faces
+        labels = labs
+        super.init(frame: frame)
+        // 键盘底色一带，键面浮在上面；容器也开 EDR，子层超白才画得出来
+        backgroundColor = .secondarySystemFill
+        layer.cornerRadius = 10
+        clipsToBounds = true
+        KeyPressEDR.setExtendedRange(true, on: layer)
+
+        let stack = UIStackView(arrangedSubviews: faceViews)
+        stack.axis = .horizontal
+        stack.alignment = .fill
+        stack.distribution = .fillEqually
+        stack.spacing = 6
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -8),
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        refreshColors()
+    }
+
+    func apply(brightnessLevel: Int, accent: UIColor) {
+        self.brightnessLevel = brightnessLevel
+        self.accent = accent
+        refreshColors()
+    }
+
+    private func refreshColors() {
+        let dark = traitCollection.userInterfaceStyle == .dark
+        let keyFill: UIColor = dark ? .systemGray2 : .systemBackground
+        // 无 EDR 时退回与键盘一致的普通按下灰
+        let pressedFallback: UIColor = .systemGray3
+        let titleColor: UIColor = .label
+        let screen = window?.windowScene?.screen ?? UIScreen.main
+        KeyPressEDR.setExtendedRange(true, on: layer)
+
+        for (index, face) in faceViews.enumerated() {
+            labels[index].textColor = titleColor
+            if index == pressedIndex {
+                if let hdr = KeyPressEDR.highlightColor(
+                    accent: accent,
+                    screen: screen,
+                    brightnessLevel: brightnessLevel
+                ) {
+                    // 只写 layer：再设 backgroundColor = nil 会把 EDR 色清掉
+                    KeyPressEDR.setExtendedRange(true, on: face.layer)
+                    face.layer.backgroundColor = hdr
+                } else {
+                    KeyPressEDR.setExtendedRange(false, on: face.layer)
+                    face.backgroundColor = pressedFallback
+                }
+            } else {
+                KeyPressEDR.setExtendedRange(false, on: face.layer)
+                face.backgroundColor = keyFill
+            }
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        // 进窗后才有 screen，再刷一次 EDR 色
+        refreshColors()
     }
 }
 
