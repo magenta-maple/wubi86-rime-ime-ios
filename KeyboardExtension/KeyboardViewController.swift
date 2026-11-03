@@ -148,6 +148,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
         feedback.stopKeepingWarm()
+        // 键盘进程同样不能把 flock 带到挂起。
+        UserDictAutoSync.pauseForBackground()
         // 收起键盘时把已经改过的权重部署进去。
         if keyboardView.isRankPanelVisible {
             finishCandidateRank()

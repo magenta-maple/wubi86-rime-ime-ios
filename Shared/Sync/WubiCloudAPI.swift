@@ -34,6 +34,16 @@ enum WubiCloudAPI {
     private static var maxCharsCache: (value: Int, at: Date)?
     private static let maxCharsCacheTTL: TimeInterval = 300
 
+    // 不用 URLSession.shared：磁盘 URLCache 的 SQLite 在挂起时会触发 0xdead10cc。
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 60
+        config.waitsForConnectivity = false
+        config.urlCache = nil
+        return URLSession(configuration: config)
+    }()
+
     /// 公开配置中的同步字符上限；失败回退本地默认。短时缓存避免连续 push 重复请求。
     static func fetchDictSyncMaxChars(baseURL: String = WubiCloudConfig.baseURL) async -> Int {
         maxCharsCacheLock.lock()
@@ -49,7 +59,7 @@ enum WubiCloudAPI {
             let url = try makeURL(base: baseURL, path: "system-config")
             var request = URLRequest(url: url)
             request.httpMethod = "GET"
-            let (data, response) = try await URLSession.shared.data(for: request)
+            let (data, response) = try await session.data(for: request)
             try validateHTTP(response)
             let envelope = try JSONDecoder().decode(Envelope<PublicSystemConfig>.self, from: data)
             let value = envelope.data?.dict_sync_max_chars ?? 0
@@ -85,7 +95,7 @@ enum WubiCloudAPI {
             "password": password
         ])
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let root = try decodePortalRoot(data)
@@ -129,7 +139,7 @@ enum WubiCloudAPI {
         guard let url = components?.url else { throw APIError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         let root = try decodePortalRoot(data)
         guard root.success else {
@@ -188,7 +198,7 @@ enum WubiCloudAPI {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         applyAuth(userInfo, to: &request)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<DictMeta>.self, from: data)
@@ -217,7 +227,7 @@ enum WubiCloudAPI {
         request.httpMethod = "GET"
         applyAuth(userInfo, to: &request)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<PullData>.self, from: data)
@@ -267,7 +277,7 @@ enum WubiCloudAPI {
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<PushData>.self, from: data)
@@ -327,7 +337,7 @@ enum WubiCloudAPI {
         }
         request.httpBody = Data("{}".utf8)
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<[ExtraWordItem]>.self, from: data)
@@ -350,7 +360,7 @@ enum WubiCloudAPI {
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         applyAuth(userInfo, to: &request)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<EmptyData>.self, from: data)
@@ -374,7 +384,7 @@ enum WubiCloudAPI {
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         applyAuth(userInfo, to: &request)
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (data, response) = try await session.data(for: request)
         try validateHTTP(response)
         applyRenewedToken(from: response)
         let envelope = try JSONDecoder().decode(Envelope<EmptyData>.self, from: data)

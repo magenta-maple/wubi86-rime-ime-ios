@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Darwin
 import Foundation
+import UIKit
 
 extension Notification.Name {
     // 一轮自动同步结束。设置页用来刷新结果。
@@ -43,6 +44,11 @@ enum UserDictAutoSync {
     private static var backgroundRegistered = false
     private static var debounce: DispatchWorkItem?
     private static var timer: Timer?
+    private static var runningTask: Task<Void, Never>?
+    private static var didEnterBackgroundObserver: NSObjectProtocol?
+    // flock 句柄单独保管，进后台时立刻放开，避免挂起时 0xdead10cc。
+    private static let fileLockGuard = NSLock()
+    private static var syncLockHandle: FileHandle?
 
     // 键盘没开完全访问时没有网络，由键盘扩展改成检查 hasFullAccess。
     static var canReachNetwork: () -> Bool = { true }
@@ -92,6 +98,7 @@ enum UserDictAutoSync {
             }
             refresh.expirationHandler = {
                 work.cancel()
+                releaseSyncLock()
             }
         }
     }
@@ -120,6 +127,7 @@ enum UserDictAutoSync {
             return
         }
         setupIfNeeded()
+        startTimerIfNeeded()
         let last = loadStore().lastAttemptAt ?? .distantPast
         guard Date().timeIntervalSince(last) >= interval else { return }
         stateLock.lock()
@@ -128,6 +136,27 @@ enum UserDictAutoSync {
         stateLock.unlock()
         guard !queued else { return }
         start(delay: launchDelay)
+    }
+
+    // App 进后台或键盘收起：停定时器、取消同步、立刻放开 flock。
+    static func pauseForBackground() {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { pauseForBackground() }
+            return
+        }
+        cancelPendingEdit()
+        stateLock.lock()
+        timer?.invalidate()
+        timer = nil
+        launchQueued = false
+        retryQueued = false
+        pending = false
+        running = false
+        let task = runningTask
+        runningTask = nil
+        stateLock.unlock()
+        task?.cancel()
+        releaseSyncLock()
     }
 
     // 本地词库刚写入。自动同步过程中的写回不从这里再排。
@@ -161,8 +190,25 @@ enum UserDictAutoSync {
         stateLock.unlock()
         guard !already else { return }
         startDarwinObserver()
-        timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
-            start(delay: 0)
+        observeDidEnterBackground()
+    }
+
+    private static func startTimerIfNeeded() {
+        if timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { _ in
+                start(delay: 0)
+            }
+        }
+    }
+
+    private static func observeDidEnterBackground() {
+        guard didEnterBackgroundObserver == nil else { return }
+        didEnterBackgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            pauseForBackground()
         }
     }
 
@@ -178,13 +224,16 @@ enum UserDictAutoSync {
             launchQueued = false
             stateLock.unlock()
             if claimRun() == false { return }
-            Task {
+            let task = Task {
                 await runOnce()
                 let again = finishRun()
                 if again {
                     start(delay: 0)
                 }
             }
+            stateLock.lock()
+            runningTask = task
+            stateLock.unlock()
         }
         if delay > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: fire)
@@ -197,17 +246,22 @@ enum UserDictAutoSync {
         guard isEnabled, WubiCloudConfig.isLoggedIn, canReachNetwork() else { return }
         if Task.isCancelled { return }
         markAttempt()
-        guard let lock = acquireLock() else {
+        guard acquireLock() != nil else {
             scheduleRetry()
             return
         }
-        defer { flock(lock.fileDescriptor, LOCK_UN); try? lock.close() }
+        defer { releaseSyncLock() }
+        if Task.isCancelled { return }
         do {
             let outcome = try await syncBody()
+            if Task.isCancelled { return }
             // 用户中途关掉开关时，这轮结果不再写回。
             guard isEnabled else { return }
             record(outcome.text, tone: outcome.tone)
+        } catch is CancellationError {
+            return
         } catch {
+            if Task.isCancelled { return }
             guard isEnabled else { return }
             record("自动同步失败：\(error.localizedDescription)", tone: .error)
         }
@@ -460,7 +514,21 @@ enum UserDictAutoSync {
             try? handle.close()
             return nil
         }
+        fileLockGuard.lock()
+        syncLockHandle = handle
+        fileLockGuard.unlock()
         return handle
+    }
+
+    // 进后台必须马上解锁；runOnce 的 defer 再调一次也是空操作。
+    private static func releaseSyncLock() {
+        fileLockGuard.lock()
+        let handle = syncLockHandle
+        syncLockHandle = nil
+        fileLockGuard.unlock()
+        guard let handle else { return }
+        flock(handle.fileDescriptor, LOCK_UN)
+        try? handle.close()
     }
 
     private static func loadBase() -> UserDictDocument? {
