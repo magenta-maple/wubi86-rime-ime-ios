@@ -315,12 +315,14 @@ private final class CandidateBarCell: UICollectionViewCell {
         layer.cornerRadius = 0
         backgroundColor = .clear
         contentView.layer.cornerRadius = 0
-        // 滑选时热区仍铺满整格，选中色只画在内嵌底上
+        // 滑选时热区仍铺满整格；未选字用芯片底而不是键面色，选中再用强调色
         if pickMode {
             contentView.backgroundColor = hitFill()
-            pickFillView.isHidden = !pickSelected
-            pickFillView.backgroundColor = theme.accent
-            textLabel.textColor = pickSelected ? .white : theme.keyTitle
+            pickFillView.isHidden = false
+            pickFillView.isOpaque = true
+            let fill = pickSelected ? theme.accent : theme.chipFill
+            pickFillView.backgroundColor = fill
+            textLabel.textColor = theme.contrastingTitle(on: fill)
             return
         }
         pickFillView.isHidden = true

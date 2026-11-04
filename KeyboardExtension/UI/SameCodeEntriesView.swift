@@ -165,11 +165,12 @@ private final class SameCodeCell: UICollectionViewCell {
     func configure(text: String, highlighted: Bool, theme: KeyboardTheme) {
         label.text = text
         if highlighted {
-            contentView.backgroundColor = theme.accent.withAlphaComponent(0.22)
-            label.textColor = theme.keyTitle
+            contentView.backgroundColor = theme.accent
+            label.textColor = theme.contrastingTitle(on: theme.accent)
         } else {
-            contentView.backgroundColor = theme.keyFill
-            label.textColor = theme.keyTitle
+            // 不用键面色，避免同码词和底下按键糊在一起看不见字
+            contentView.backgroundColor = theme.chipFill
+            label.textColor = theme.contrastingTitle(on: theme.chipFill)
         }
     }
 }

@@ -29,6 +29,8 @@ struct KeyboardTheme {
     let candidateBackground: UIColor
     let separator: UIColor
     let expandPanelFill: UIColor
+    /// 造词选字 / 同码芯片底：刻意不用键面色，避免字糊进按键
+    let chipFill: UIColor
 
     static func current(style: UIUserInterfaceStyle) -> KeyboardTheme {
         let dark = style == .dark
@@ -53,8 +55,19 @@ struct KeyboardTheme {
             candidateBackground: .clear,
             separator: .separator,
             // 展开层需挡住按键
-            expandPanelFill: .secondarySystemBackground
+            expandPanelFill: .secondarySystemBackground,
+            // 亮色灰底对照白键；暗色深底对照 systemGray2 键面
+            chipFill: .systemGray5
         )
+    }
+
+    // 选中芯片上的字色：浅底用黑、深底用白，避免强调色接近键面时看不见字
+    func contrastingTitle(on fill: UIColor) -> UIColor {
+        let resolved = fill.resolvedColor(with: .current)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard resolved.getRed(&r, green: &g, blue: &b, alpha: &a) else { return keyTitle }
+        let luminance = 0.299 * r + 0.587 * g + 0.114 * b
+        return luminance > 0.62 ? .black : .white
     }
 }
 
