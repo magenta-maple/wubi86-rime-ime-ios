@@ -125,9 +125,9 @@ final class InputFeedback {
 
 private struct HapticCache {
     var enabled = true
-    var intensity: CGFloat = 0.68
+    var intensity: CGFloat = 0.45
     var rigid = false
-    var preset = true
+    var preset = false
 }
 
 extension Notification.Name {

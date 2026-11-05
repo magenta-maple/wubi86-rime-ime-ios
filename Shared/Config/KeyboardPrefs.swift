@@ -62,7 +62,7 @@ enum KeyboardPrefs {
         }
     }
 
-    /// 震动力度档位：0 极轻 / 1 轻 / 2 中 / 3 重 / 4 极重（默认中）
+    /// 震动力度档位：0 极轻 / 1 轻 / 2 中 / 3 重 / 4 极重（默认轻）
     static var hapticIntensityLevel: Int {
         get {
             if defaults.object(forKey: hapticIntensityLevelKey) != nil {
@@ -76,7 +76,7 @@ enum KeyboardPrefs {
                 default: return 2
                 }
             }
-            return 2
+            return 1
         }
         set {
             defaults.set(min(hapticIntensityMaxLevel, max(0, newValue)), forKey: hapticIntensityLevelKey)
@@ -192,8 +192,8 @@ enum KeyboardPrefs {
 
     /// 按下态保留时长上限（毫秒），设置页滑杆按 20ms 一档
     static let keyPressHoldMaxMillis = 400
-    /// 默认保留 80ms，和系统键盘抬手后的短暂高亮相近
-    static let keyPressHoldDefaultMillis = 80
+    /// 默认保留 40ms，抬手后按下态更快收回
+    static let keyPressHoldDefaultMillis = 40
 
     /// 抬起后键面保留按下色的时长。0 表示抬手立即恢复
     static var keyPressHoldMillis: Int {
@@ -217,12 +217,12 @@ enum KeyboardPrefs {
 
     /// 回删连删速度的最高档位（0 慢 … 4 极快）
     static let deleteRepeatMaxLevel = 4
-    /// 默认档位：与原固定 85 毫秒一拍一致
-    static let deleteRepeatDefaultLevel = 2
+    /// 默认档位：极快（约 40 毫秒一拍）
+    static let deleteRepeatDefaultLevel = 4
     /// 各档位连删间隔（毫秒），档位越高越快
     private static let deleteRepeatIntervalsMillis = [150, 115, 85, 60, 40]
 
-    /// 长按删除键的连删速度档位，默认 2（每 85 毫秒删一个字）
+    /// 长按删除键的连删速度档位，默认 4（极快，约每 40 毫秒删一个字）
     static var deleteRepeatLevel: Int {
         get {
             guard defaults.object(forKey: deleteRepeatLevelKey) != nil else {
@@ -262,10 +262,10 @@ enum KeyboardPrefs {
         deleteRepeatTitle(for: deleteRepeatLevel)
     }
 
-    /// 按下时用 HDR 高亮，键面亮度超过普通白色。默认关，只有 HDR 屏才看得出差别
+    /// 按下时用 HDR 高亮，键面亮度超过普通白色。默认开，只有 HDR 屏才看得出差别
     static var hdrKeyPressEnabled: Bool {
         get {
-            if defaults.object(forKey: hdrKeyPressKey) == nil { return false }
+            if defaults.object(forKey: hdrKeyPressKey) == nil { return true }
             return defaults.bool(forKey: hdrKeyPressKey)
         }
         set { defaults.set(newValue, forKey: hdrKeyPressKey) }
@@ -273,8 +273,8 @@ enum KeyboardPrefs {
 
     /// HDR 亮度最高档位（弱…最亮）
     static let hdrBrightnessMaxLevel = 4
-    /// 默认档位对应原先写死的约 1.5 倍
-    static let hdrBrightnessDefaultLevel = 2
+    /// 默认档位「稍弱」，约 1.35 倍 SDR 白
+    static let hdrBrightnessDefaultLevel = 1
     /// 各档相对 SDR 白的 EDR 倍率
     private static let hdrBrightnessMultipliers: [CGFloat] = [1.15, 1.35, 1.5, 1.7, 1.9]
 
