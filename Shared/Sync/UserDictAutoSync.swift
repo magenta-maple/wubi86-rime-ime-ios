@@ -40,12 +40,17 @@ enum UserDictAutoSync {
     private static var pending = false
     private static var retryQueued = false
     private static var launchQueued = false
+    // 进后台后禁止再抢 flock；activate 时重新打开。
+    private static var allowedToRun = true
     private static var darwinObserving = false
     private static var backgroundRegistered = false
     private static var debounce: DispatchWorkItem?
+    private static var delayedStart: DispatchWorkItem?
+    private static var retryWork: DispatchWorkItem?
     private static var timer: Timer?
     private static var runningTask: Task<Void, Never>?
     private static var didEnterBackgroundObserver: NSObjectProtocol?
+    private static var willResignActiveObserver: NSObjectProtocol?
     // flock 句柄单独保管，进后台时立刻放开，避免挂起时 0xdead10cc。
     private static let fileLockGuard = NSLock()
     private static var syncLockHandle: FileHandle?
@@ -92,13 +97,21 @@ enum UserDictAutoSync {
                 return
             }
             scheduleBackgroundRefresh()
+            // 系统后台刷新本身有执行窗口，临时允许抢锁。
+            stateLock.lock()
+            allowedToRun = true
+            stateLock.unlock()
             let work = Task {
                 await runOnce()
                 refresh.setTaskCompleted(success: true)
+                pauseForBackground()
             }
             refresh.expirationHandler = {
                 work.cancel()
                 releaseSyncLock()
+                stateLock.lock()
+                allowedToRun = false
+                stateLock.unlock()
             }
         }
     }
@@ -126,6 +139,9 @@ enum UserDictAutoSync {
             DispatchQueue.main.async { activate() }
             return
         }
+        stateLock.lock()
+        allowedToRun = true
+        stateLock.unlock()
         setupIfNeeded()
         startTimerIfNeeded()
         let last = loadStore().lastAttemptAt ?? .distantPast
@@ -146,6 +162,11 @@ enum UserDictAutoSync {
         }
         cancelPendingEdit()
         stateLock.lock()
+        allowedToRun = false
+        delayedStart?.cancel()
+        delayedStart = nil
+        retryWork?.cancel()
+        retryWork = nil
         timer?.invalidate()
         timer = nil
         launchQueued = false
@@ -202,13 +223,24 @@ enum UserDictAutoSync {
     }
 
     private static func observeDidEnterBackground() {
-        guard didEnterBackgroundObserver == nil else { return }
-        didEnterBackgroundObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification,
-            object: nil,
-            queue: .main
-        ) { _ in
-            pauseForBackground()
+        if didEnterBackgroundObserver == nil {
+            didEnterBackgroundObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                pauseForBackground()
+            }
+        }
+        // resignActive 更早，避免只靠 background 时 delayed start 已抢到锁。
+        if willResignActiveObserver == nil {
+            willResignActiveObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                pauseForBackground()
+            }
         }
     }
 
@@ -219,10 +251,22 @@ enum UserDictAutoSync {
             stateLock.unlock()
             return
         }
-        let fire = {
+        stateLock.lock()
+        let canRun = allowedToRun
+        stateLock.unlock()
+        guard canRun else {
             stateLock.lock()
             launchQueued = false
             stateLock.unlock()
+            return
+        }
+        let fire = DispatchWorkItem {
+            stateLock.lock()
+            delayedStart = nil
+            launchQueued = false
+            let stillAllowed = allowedToRun
+            stateLock.unlock()
+            guard stillAllowed else { return }
             if claimRun() == false { return }
             let task = Task {
                 await runOnce()
@@ -235,15 +279,25 @@ enum UserDictAutoSync {
             runningTask = task
             stateLock.unlock()
         }
+        stateLock.lock()
+        delayedStart?.cancel()
+        delayedStart = fire
+        stateLock.unlock()
         if delay > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: fire)
         } else {
-            fire()
+            DispatchQueue.main.async(execute: fire)
         }
     }
 
+    private static func isAllowedToRun() -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return allowedToRun
+    }
+
     private static func runOnce() async {
-        guard isEnabled, WubiCloudConfig.isLoggedIn, canReachNetwork() else { return }
+        guard isAllowedToRun(), isEnabled, WubiCloudConfig.isLoggedIn, canReachNetwork() else { return }
         if Task.isCancelled { return }
         markAttempt()
         guard acquireLock() != nil else {
@@ -410,15 +464,22 @@ enum UserDictAutoSync {
     private static func scheduleRetry() {
         stateLock.lock()
         let queued = retryQueued
-        if !queued { retryQueued = true }
+        let canRun = allowedToRun
+        if !queued, canRun { retryQueued = true }
         stateLock.unlock()
-        guard !queued else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+        guard !queued, canRun else { return }
+        let work = DispatchWorkItem {
             stateLock.lock()
+            retryWork = nil
             retryQueued = false
             stateLock.unlock()
             start(delay: 0)
         }
+        stateLock.lock()
+        retryWork?.cancel()
+        retryWork = work
+        stateLock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
     }
 
     private static func markAttempt() {
@@ -503,6 +564,10 @@ enum UserDictAutoSync {
     }
 
     private static func acquireLock() -> FileHandle? {
+        stateLock.lock()
+        let canRun = allowedToRun
+        stateLock.unlock()
+        guard canRun else { return nil }
         guard let root = AppGroupPaths.containerURL else { return nil }
         let url = root.appendingPathComponent("user-dict-sync.lock")
         AppGroupPaths.ensureDirectories()

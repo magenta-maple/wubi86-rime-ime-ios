@@ -17,11 +17,13 @@ struct Wubi86RimeIMEApp: App {
             switch phase {
             case .active:
                 UserDictAutoSync.activate()
-            case .background:
-                // 挂起前放开 flock / 停本地 HTTP，避免 RunningBoard 0xdead10cc。
+            case .inactive, .background:
+                // inactive 就放开 flock；等 background 再停 HTTP / 预约刷新。
                 UserDictAutoSync.pauseForBackground()
-                RimeFileSyncServer.shared.stop()
-                UserDictAutoSync.scheduleBackgroundRefresh()
+                if phase == .background {
+                    RimeFileSyncServer.shared.stop()
+                    UserDictAutoSync.scheduleBackgroundRefresh()
+                }
             default:
                 break
             }
