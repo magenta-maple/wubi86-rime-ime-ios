@@ -593,14 +593,19 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         inputJobs = kept.reversed()
     }
 
-    func keyboardView(_ view: SystemLikeKeyboardView, didChangeContentHeight height: CGFloat) {
+    func keyboardView(_ view: SystemLikeKeyboardView, didChangeContentHeight height: CGFloat, animated: Bool) {
         guard heightConstraint?.constant != height || keyboardHeightConstraint?.constant != height else { return }
         heightConstraint?.constant = height
         keyboardHeightConstraint?.constant = height
-        // 只加高键盘自身，按键仍是原来的高度，列表出现在键区上方
-        UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut, .allowUserInteraction]) {
+        let apply = {
             self.view.layoutIfNeeded()
             self.view.superview?.layoutIfNeeded()
+        }
+        if animated {
+            // 同码列表加高：只加高键盘自身，按键仍是原来的高度
+            UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseInOut, .allowUserInteraction], animations: apply)
+        } else {
+            UIView.performWithoutAnimation(apply)
         }
     }
 
