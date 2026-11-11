@@ -217,12 +217,12 @@ enum KeyboardPrefs {
 
     /// 回删连删速度的最高档位（0 慢 … 4 极快）
     static let deleteRepeatMaxLevel = 4
-    /// 默认档位：极快（约 40 毫秒一拍）
-    static let deleteRepeatDefaultLevel = 4
+    /// 默认档位：快（约 60 毫秒一拍）
+    static let deleteRepeatDefaultLevel = 3
     /// 各档位连删间隔（毫秒），档位越高越快
     private static let deleteRepeatIntervalsMillis = [150, 115, 85, 60, 40]
 
-    /// 长按删除键的连删速度档位，默认 4（极快，约每 40 毫秒删一个字）
+    /// 长按删除键的连删速度档位，默认 3（快，约每 60 毫秒删一个字）
     static var deleteRepeatLevel: Int {
         get {
             guard defaults.object(forKey: deleteRepeatLevelKey) != nil else {

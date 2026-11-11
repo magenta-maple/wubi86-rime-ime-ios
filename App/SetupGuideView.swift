@@ -847,7 +847,7 @@ private struct SchemeSettingsView: View {
     var body: some View {
         List {
             Section {
-                Text("Rime · wubi86_jidian（无 Lua）")
+                Text("Rime · wubi86_jidian")
                     .foregroundStyle(.secondary)
                 Button(role: .destructive) {
                     showResetConfirm = true

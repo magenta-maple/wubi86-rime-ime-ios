@@ -552,7 +552,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         enqueueRepeatDelete()
         deleteRepeatCount = 0
         deleteTimer?.invalidate()
-        // 间隔按「外观触感」里的回删速度档位换算，默认 85 毫秒
+        // 间隔按「外观触感」里的回删速度档位换算，默认 60 毫秒
         let interval = KeyboardPrefs.deleteRepeatInterval
         let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             guard let self else { return }
