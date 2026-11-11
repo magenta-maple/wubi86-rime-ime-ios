@@ -250,7 +250,7 @@ private final class CandidateBarCell: UICollectionViewCell {
         self.onCodeTap = onCodeTap
         textLabel.text = text
         textLabel.textColor = theme.keyTitle
-        codeLabel.textColor = theme.keyTitle.withAlphaComponent(0.5)
+        codeLabel.textColor = theme.keyTitle
         setPickCentered(centered)
 
         let showComment = KeyboardPrefs.showCommentInPanel && !(comment ?? "").isEmpty && !centered
@@ -323,10 +323,12 @@ private final class CandidateBarCell: UICollectionViewCell {
             let fill = pickSelected ? theme.accent : theme.chipFill
             pickFillView.backgroundColor = fill
             textLabel.textColor = theme.contrastingTitle(on: fill)
+            codeLabel.textColor = theme.contrastingTitle(on: fill)
             return
         }
         pickFillView.isHidden = true
         textLabel.textColor = theme.keyTitle
+        codeLabel.textColor = theme.keyTitle
         if Self.showHitAreaDebug {
             // 调试态保留热区底色，高亮时加深描边
             hitAreaDebugView.layer.borderWidth = on ? 2.5 : 1
