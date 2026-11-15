@@ -100,6 +100,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var rankFinishing = false
     // 宿主读不到光标前文字时，用最近上屏的字符判断数字后的半角标点。
     private var caretTail = ""
+    /// 四码打满且无候选时，Rime 不再收字母；多出来的英文攒在这里，标点时一并上屏
+    private var unmatchedOverflow = ""
     /// 上次按宿主 keyboardType 同步过的类型，避免输入过程中反复把用户手动切回的中文打回去
     private var lastSyncedKeyboardType: UIKeyboardType?
 
@@ -388,7 +390,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             performUI { self.applyCandidatePaint(nil) }
             return
         }
-        let preedit = snap.preedit
+        let preedit = displayPreedit(for: snap)
         let rimeCandidates = engine.allCandidates()
         let rimeTexts = rimeCandidates.map(\.text)
         let rimeComments = rimeCandidates.map(\.comment)
@@ -511,7 +513,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         let preedit = snap.preedit
         guard Self.isFullFourCode(code(for: preedit)), snap.candidates.isEmpty else { return }
         guard DateTimeCandidates.candidates(for: preedit) == nil else { return }
-        engine.clearComposition()
+        abandonComposition()
     }
 
     // 四码唯一：打满四码且整表只有一个候选时上屏第一项
@@ -529,6 +531,45 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private func code(for preedit: String) -> String {
         let typed = engine.rawInput()
         return typed.isEmpty ? preedit : typed
+    }
+
+    private func displayPreedit(for snap: RimeContextSnapshot) -> String {
+        let base = snap.preedit
+        guard !unmatchedOverflow.isEmpty else { return base }
+        return code(for: base) + unmatchedOverflow
+    }
+
+    /// 组字中、没有候选（也不是日期时间预置）时，编码按英文处理
+    private func isUnmatchedComposition(_ snap: RimeContextSnapshot) -> Bool {
+        guard snap.isComposing else { return false }
+        if DateTimeCandidates.candidates(for: snap.preedit) != nil { return false }
+        return snap.candidates.isEmpty
+    }
+
+    private func abandonComposition() {
+        unmatchedOverflow = ""
+        engine.clearComposition()
+    }
+
+    /// 组字且无候选时，把编码和多出来的英文一起上屏
+    private func flushUnmatchedCompositionIfNeeded() {
+        guard engine.isReady else { return }
+        let unmatched = engine.peekSnapshot().map { isUnmatchedComposition($0) } ?? false
+        guard unmatched || !unmatchedOverflow.isEmpty else { return }
+        commitRawOnQueue()
+    }
+
+    /// 四码之后 Rime 拒收的字母，当作待上屏英文
+    private func absorbRejectedLetter(_ letter: Character, beforeRaw: String) {
+        let after = engine.rawInput()
+        if after != beforeRaw {
+            if let snap = engine.peekSnapshot(), !isUnmatchedComposition(snap) {
+                unmatchedOverflow = ""
+            }
+            return
+        }
+        guard let snap = engine.peekSnapshot(), isUnmatchedComposition(snap) else { return }
+        unmatchedOverflow.append(letter)
     }
 
     // 编码恰好是单独一个 z，用来重复上次上屏
@@ -549,11 +590,13 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             return
         }
         if let text = engine.commitText(), !text.isEmpty {
+            unmatchedOverflow = ""
             lastCommitText = text
             performUI { self.insertCommittedText(text) }
         }
         publishCandidates()
         if engine.isReady, engine.snapshot()?.isComposing == true { return }
+        unmatchedOverflow = ""
         startEngineOnQueue()
     }
 
@@ -820,8 +863,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             handleSelectCandidateKey(index, flags: flags)
         case .toggleLanguage:
             if engine.isReady, engine.snapshot()?.isComposing == true {
-                engine.clearComposition()
+                abandonComposition()
             }
+            unmatchedOverflow = ""
             publishCandidates()
         case .tab:
             if flags.command {
@@ -837,7 +881,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     private func resolveCursor(_ offset: Int, flags: InputFlags) {
         if flags.picking { return }
         if engine.isReady, engine.snapshot()?.isComposing == true {
-            engine.clearComposition()
+            abandonComposition()
             publishCandidates()
         }
         performUI {
@@ -857,7 +901,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         guard engine.isReady, index >= 0, index < flags.displayed.count else { return }
         if index < flags.specialCount {
             let text = flags.displayed[index]
-            engine.clearComposition()
+            abandonComposition()
             lastCommitText = text
             performUI { self.insertCommittedText(text) }
             publishCandidates()
@@ -922,7 +966,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             let composing = engine.isReady && engine.snapshot()?.isComposing == true
             if onNumOrSym || !composing {
                 if composing {
-                    engine.clearComposition()
+                    abandonComposition()
                     publishCandidates()
                 }
                 performUI {
@@ -938,7 +982,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
            (65...90).contains(Int(scalar.value)) || (97...122).contains(Int(scalar.value)) {
             let upper = text.uppercased()
             if engine.isReady, engine.snapshot()?.isComposing == true {
-                engine.clearComposition()
+                abandonComposition()
                 publishCandidates()
             }
             performUI {
@@ -953,7 +997,13 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             }
             return
         }
-        // 未组字时标点按设置上屏；组字中仍交给 Rime。
+        // 未组字时标点按设置上屏；组字且无候选时先顶英文再出标点；有候选仍交给 Rime。
+        if shouldFlushUnmatchedThenPunctuate(text, flags: flags) {
+            flushUnmatchedCompositionIfNeeded()
+            let context = flags.context
+            performUI { self.applyPunctuation(text, context: context) }
+            return
+        }
         if shouldApplyPunctuation(text, flags: flags) {
             let context = flags.context
             performUI { self.applyPunctuation(text, context: context) }
@@ -978,9 +1028,14 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             code += 32
         }
         if scalar.isASCII, code >= 32, code < 127 {
+            let isLowerLetter = (97...122).contains(code)
+            let beforeRaw = isLowerLetter ? engine.rawInput() : ""
             _ = engine.processKey(code, modifiers: 0)
             applyEmptyCodeClear()
             applyUniqueFourCodeSelect()
+            if isLowerLetter, let letterScalar = UnicodeScalar(UInt32(code)) {
+                absorbRejectedLetter(Character(letterScalar), beforeRaw: beforeRaw)
+            }
             consumeCommit()
             if onNumOrSym {
                 performUI { self.scheduleReturnToLetters() }
@@ -999,7 +1054,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
     }
 
-    // 上划/下滑次要字符：组词中先清空，再直出（数字不会被 Rime 当成选词）
+    // 上划/下滑次要字符：无候选时先顶英文；有候选则清组词后直出（数字不会被 Rime 当成选词）
     private func handleLiteral(_ text: String, flags: InputFlags) {
         if flags.command {
             handleCharacter(text, flags: flags)
@@ -1014,8 +1069,9 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             performUI { self.keyboardView.appendAddWordCode(text) }
             return
         }
+        flushUnmatchedCompositionIfNeeded()
         if engine.isReady, engine.snapshot()?.isComposing == true {
-            engine.clearComposition()
+            abandonComposition()
             publishCandidates()
         }
         if shouldApplyPunctuation(text, flags: flags) {
@@ -1055,6 +1111,13 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         if flags.addWord, flags.editingCode { return false }
         if engine.isReady, engine.snapshot()?.isComposing == true { return false }
         return true
+    }
+
+    private func shouldFlushUnmatchedThenPunctuate(_ text: String, flags: InputFlags) -> Bool {
+        guard !flags.english, PunctuationPrefs.item(for: text) != nil else { return false }
+        if flags.addWord, flags.editingCode { return false }
+        let unmatched = engine.isReady && engine.peekSnapshot().map { isUnmatchedComposition($0) } == true
+        return unmatched || !unmatchedOverflow.isEmpty
     }
 
     private func applyPunctuation(_ key: String, context: String? = nil) {
@@ -1217,8 +1280,8 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     /// 有未上屏编码时清空，避免与造词改码冲突。须在引擎队列上调用。
     private func clearCompositionOnQueue() {
-        guard engine.isReady, engine.snapshot()?.isComposing == true else { return }
-        engine.clearComposition()
+        guard engine.isReady, engine.snapshot()?.isComposing == true || !unmatchedOverflow.isEmpty else { return }
+        abandonComposition()
         publishCandidates()
     }
 
@@ -1283,11 +1346,11 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
         if KeyboardPrefs.enterClearsCode,
            engine.isReady, engine.peekSnapshot()?.isComposing == true {
-            engine.clearComposition()
+            abandonComposition()
             publishCandidates()
             return
         }
-        if engine.isReady, engine.snapshot()?.isComposing == true {
+        if engine.isReady, engine.snapshot()?.isComposing == true || !unmatchedOverflow.isEmpty {
             commitRawOnQueue()
         } else if flags.addWord {
             performUI { self.saveAddWordIfPossible() }
@@ -1327,6 +1390,11 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             return
         }
         let composing = engine.isReady && !(engine.snapshot()?.preedit ?? "").isEmpty
+        if !unmatchedOverflow.isEmpty {
+            unmatchedOverflow.removeLast()
+            publishCandidates()
+            return
+        }
         if composing {
             _ = engine.processKey(0xff08, modifiers: 0)
             consumeCommit()
@@ -1341,19 +1409,26 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
     }
 
     private func commitRawOnQueue() {
-        guard engine.isReady, let snap = engine.snapshot(), snap.isComposing else { return }
-        let preedit = snap.preedit
-        _ = engine.processKey(0xff0d, modifiers: 0)
-        if let text = engine.commitText(), !text.isEmpty {
-            performUI { self.insertCommittedText(text) }
-            publishCandidates()
-        } else if !preedit.isEmpty {
+        let overflow = unmatchedOverflow
+        unmatchedOverflow = ""
+        let composing = engine.isReady && engine.peekSnapshot()?.isComposing == true
+        guard composing || !overflow.isEmpty else { return }
+        var raw = ""
+        if composing, let snap = engine.peekSnapshot() {
+            raw = code(for: snap.preedit)
+            _ = engine.processKey(0xff0d, modifiers: 0)
+            if let text = engine.commitText(), !text.isEmpty {
+                performUI { self.insertCommittedText(text + overflow) }
+                publishCandidates()
+                return
+            }
             engine.clearComposition()
-            performUI { self.insertCommittedText(preedit) }
-            publishCandidates()
-        } else {
-            publishCandidates()
         }
+        let combined = raw + overflow
+        if !combined.isEmpty {
+            performUI { self.insertCommittedText(combined) }
+        }
+        publishCandidates()
     }
 }
 
@@ -1422,7 +1497,7 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
             guard !code.isEmpty else { return }
             let initialWord = snap?.candidates.first?.text
                 ?? (self.engine.isReady ? (self.engine.allCandidateTexts().first ?? "") : "")
-            self.engine.clearComposition()
+            self.abandonComposition()
             self.publishCandidates()
             self.performUI {
                 self.keyboardView.beginAddWord(code: code, text: initialWord)
@@ -1447,7 +1522,7 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
         feedback.tap()
         enqueueWork { [weak self] in
             guard let self else { return }
-            self.engine.clearComposition()
+            self.abandonComposition()
             self.publishCandidates()
             self.performUI { self.keyboardView.endAddWord() }
         }
@@ -1646,7 +1721,7 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
                 if !ok {
                     UserDictWriter.markNeedsDeploy()
                 }
-                self.engine.clearComposition()
+                self.abandonComposition()
                 self.restoreComposition(code)
             }
             if syncUserDict {
@@ -1683,7 +1758,7 @@ extension KeyboardViewController: SystemLikeKeyboardCandidateDelegate {
             } catch {
                 UserDictWriter.markNeedsDeploy()
             }
-            self.engine.clearComposition()
+            self.abandonComposition()
             self.publishCandidates()
             self.performUI { self.keyboardView.endAddWord() }
         }

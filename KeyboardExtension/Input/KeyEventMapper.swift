@@ -3,7 +3,7 @@ import UIKit
 /// 按键语义（与显示文案解耦）
 enum KeyAction: Equatable {
     case character(String)
-    /// 上划/下滑次要字符等：清组词后直出，不走 Rime（避免数字被当成选词）
+    /// 上划/下滑次要字符等：直出，不走 Rime（避免数字被当成选词）；无候选时先顶英文
     case literal(String)
     case space
     case returnKey
