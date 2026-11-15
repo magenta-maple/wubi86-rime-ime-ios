@@ -571,7 +571,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     func keyboardView(_ view: SystemLikeKeyboardView, didTap key: KeyAction) {
         switch key {
-        case .shift, .switchToLetters, .switchToNumbers, .switchToNumpad, .switchToSymbols,
+        case .shift, .alt, .switchToLetters, .switchToNumbers, .switchToNumpad, .switchToSymbols,
              .command, .dismiss, .nextInputMode, .dictation, .noop:
             handleImmediate(key)
         case .toggleLanguage:
@@ -663,6 +663,8 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         switch key {
         case .shift:
             keyboardView.toggleShift()
+        case .alt:
+            keyboardView.toggleAlt()
         case .switchToLetters:
             keyboardView.setPage(.letters)
         case .switchToNumbers:

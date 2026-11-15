@@ -31,6 +31,8 @@ enum KeyboardPrefs {
     private static let hdrBrightnessLevelKey = "keyboard.keyPress.hdr.brightness"
     /// iPhone：是否用真实键盘错位（默认关，沿用系统式半格错位）
     private static let phonePhysicalStaggerKey = "keyboard.phone.physicalStagger"
+    /// iPhone 键面方案：系统式 / 实体错位 / 黑莓 Q10
+    private static let phoneLayoutKey = "keyboard.phone.layout"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -131,10 +133,24 @@ enum KeyboardPrefs {
         hapticIntensityLevel >= 3
     }
 
+    /// iPhone 字母页键位：系统式、实体错位、黑莓 Q10。默认系统式。
+    static var phoneLayout: PhoneKeyboardLayout {
+        get {
+            if let raw = defaults.string(forKey: phoneLayoutKey),
+               let layout = PhoneKeyboardLayout(rawValue: raw) {
+                return layout
+            }
+            return defaults.bool(forKey: phonePhysicalStaggerKey) ? .physical : .system
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: phoneLayoutKey)
+        }
+    }
+
     /// iPhone 字母/符号页是否按真实键盘相对第一排错位。默认关，仍用系统键盘那种半格错位。
     static var phonePhysicalStagger: Bool {
-        get { defaults.bool(forKey: phonePhysicalStaggerKey) }
-        set { defaults.set(newValue, forKey: phonePhysicalStaggerKey) }
+        get { phoneLayout == .physical }
+        set { phoneLayout = newValue ? .physical : .system }
     }
 
     /// 数字或符号页上点下数字、标点、符号后，是否回到字母页。默认关。
@@ -349,6 +365,13 @@ enum KeyboardPrefs {
         guard s.count == 6, s.allSatisfy({ $0.isHexDigit }) else { return nil }
         return s
     }
+}
+
+/// iPhone 键面方案
+enum PhoneKeyboardLayout: String, CaseIterable {
+    case system
+    case physical
+    case blackberryQ10
 }
 
 extension UIColor {

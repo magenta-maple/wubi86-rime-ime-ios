@@ -32,6 +32,7 @@ final class KeyCapView: UIControl {
     private var titleCenterY: NSLayoutConstraint!
     private var flickTop: NSLayoutConstraint!
     private var flickSymbolTop: NSLayoutConstraint!
+    private var flickSymbolLeading: NSLayoutConstraint!
     private var flickSymbolTrailing: NSLayoutConstraint!
     private var flickSymbolWidth: NSLayoutConstraint!
     private var flickSymbolHeight: NSLayoutConstraint!
@@ -183,7 +184,9 @@ final class KeyCapView: UIControl {
         titleTrailing.isActive = false
         flickTop = flickLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 3)
         flickSymbolTop = flickSymbolView.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 2)
+        flickSymbolLeading = flickSymbolView.leadingAnchor.constraint(equalTo: faceView.leadingAnchor, constant: 3)
         flickSymbolTrailing = flickSymbolView.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -3)
+        flickSymbolLeading.isActive = false
         flickSymbolWidth = flickSymbolView.widthAnchor.constraint(equalToConstant: 8)
         flickSymbolHeight = flickSymbolView.heightAnchor.constraint(equalToConstant: 8)
 
@@ -273,7 +276,7 @@ final class KeyCapView: UIControl {
                 flickLabel.isHidden = true
                 flickSymbolSource = secondary
                 flickSymbolTop.constant = 2
-                flickSymbolTrailing.constant = -3
+                applySecondaryCorner(spec.secondaryCorner)
                 applyTightFlickSymbolImage()
                 flickSymbolView.isHidden = false
             } else {
@@ -303,6 +306,14 @@ final class KeyCapView: UIControl {
         applyTitleAnchor(spec.titleAnchor)
         refreshColors()
         setNeedsLayout()
+    }
+
+    private func applySecondaryCorner(_ corner: KeySecondaryCorner) {
+        let leading = corner == .leading
+        flickSymbolLeading.isActive = leading
+        flickSymbolTrailing.isActive = !leading
+        flickSymbolLeading.constant = 3
+        flickSymbolTrailing.constant = -3
     }
 
     /// 按字形墨迹紧框栅格化，高度仅为符号内容高度
@@ -595,10 +606,14 @@ final class KeyCapView: UIControl {
         }
     }
 
-    // 123 / .?123：长按进拨号数字页
+    // 123 / .?123：长按进拨号数字页；alt 长按锁定
     private var supportsActionLongPress: Bool {
-        if case .switchToNumbers = spec.action { return onActionLongPress != nil }
-        return false
+        switch spec.action {
+        case .switchToNumbers, .alt:
+            return onActionLongPress != nil
+        default:
+            return false
+        }
     }
 
     private func beginActionLongPressTimer() {

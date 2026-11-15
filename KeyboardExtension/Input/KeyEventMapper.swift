@@ -13,6 +13,8 @@ enum KeyAction: Equatable {
     /// 选当前页第 n 个候选（0 起）。实体错位主键盘回删左侧用 1 选第二位
     case selectCandidate(Int)
     case shift
+    /// Q10 布局：下一记输入键面左/右上角符号
+    case alt
     case switchToLetters
     case switchToNumbers
     /// 长按 123 进入的拨号/计算器风数字页
@@ -48,6 +50,12 @@ enum KeyTitleAnchor {
     case bottomTrailing
 }
 
+/// 键面次要符号贴哪一角（Q10 奇偶键左右交错）
+enum KeySecondaryCorner {
+    case leading
+    case trailing
+}
+
 /// 键面填色：普通灰/白、系统蓝主操作、未就绪灰显
 enum KeyFillStyle: Equatable {
     case standard
@@ -71,8 +79,10 @@ struct KeySpec {
     let symbolPointSize: CGFloat
     /// 键面字重（中文粗体）
     let titleWeight: UIFont.Weight
-    /// 次要字符：手机字母上划 / iPad 叠字下滑
+    /// 次要字符：手机字母上划 / iPad 叠字下滑 / Q10 alt
     let secondaryTitle: String?
+    /// 次要符号在键面左上或右上
+    let secondaryCorner: KeySecondaryCorner
     /// 空格等角标（如中文「五」）
     let badgeTitle: String?
     let titleAnchor: KeyTitleAnchor
@@ -95,6 +105,7 @@ struct KeySpec {
         symbolPointSize: CGFloat = 18,
         titleWeight: UIFont.Weight = .regular,
         secondaryTitle: String? = nil,
+        secondaryCorner: KeySecondaryCorner = .trailing,
         badgeTitle: String? = nil,
         titleAnchor: KeyTitleAnchor = .center,
         stacksGlyphs: Bool = false,
@@ -112,6 +123,7 @@ struct KeySpec {
         self.symbolPointSize = symbolPointSize
         self.titleWeight = titleWeight
         self.secondaryTitle = secondaryTitle
+        self.secondaryCorner = secondaryCorner
         self.badgeTitle = badgeTitle
         self.titleAnchor = titleAnchor
         self.stacksGlyphs = stacksGlyphs
@@ -133,6 +145,7 @@ struct KeySpec {
             symbolPointSize: symbolPointSize,
             titleWeight: titleWeight,
             secondaryTitle: secondaryTitle,
+            secondaryCorner: secondaryCorner,
             badgeTitle: badgeTitle,
             titleAnchor: titleAnchor,
             stacksGlyphs: stacksGlyphs,
