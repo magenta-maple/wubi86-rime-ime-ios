@@ -556,28 +556,23 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         updateExpandIcon()
         expandButton.accessibilityLabel = "展开候选"
 
-        configureToolButton(rankButton)
+        configureToolButton(rankButton, titleFont: .systemFont(ofSize: 13, weight: .semibold))
         rankButton.setTitle("排序", for: .normal)
-        rankButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
         rankButton.isHidden = true
 
-        configureToolButton(addButton)
+        configureToolButton(addButton, titleFont: .systemFont(ofSize: 13, weight: .semibold))
         addButton.setTitle("造词", for: .normal)
-        addButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
 
-        configureToolButton(cancelAddButton)
+        configureToolButton(cancelAddButton, titleFont: .systemFont(ofSize: 13, weight: .medium))
         cancelAddButton.setTitle("取消", for: .normal)
-        cancelAddButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
         cancelAddButton.isHidden = true
 
-        configureToolButton(saveAddButton)
+        configureToolButton(saveAddButton, titleFont: .systemFont(ofSize: 13, weight: .bold))
         saveAddButton.setTitle("保存", for: .normal)
-        saveAddButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .bold)
         saveAddButton.isHidden = true
 
-        configureToolButton(finishPickButton)
+        configureToolButton(finishPickButton, titleFont: .systemFont(ofSize: 13, weight: .semibold))
         finishPickButton.setTitle("完成选字", for: .normal)
-        finishPickButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
         finishPickButton.isHidden = true
 
         for b in [expandButton, rankButton, addButton, cancelAddButton, saveAddButton, finishPickButton] {
@@ -656,10 +651,19 @@ final class CandidateBarView: UIView, UIGestureRecognizerDelegate {
         addSubview(separator)
     }
 
-    private func configureToolButton(_ button: UIButton) {
+    private func configureToolButton(_ button: UIButton, titleFont: UIFont? = nil) {
         button.translatesAutoresizingMaskIntoConstraints = false
-        button.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
-        button.titleLabel?.lineBreakMode = .byClipping
+        var config = UIButton.Configuration.plain()
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
+        config.titleLineBreakMode = .byClipping
+        if let titleFont {
+            config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+                var outgoing = incoming
+                outgoing.font = titleFont
+                return outgoing
+            }
+        }
+        button.configuration = config
         button.titleLabel?.numberOfLines = 1
         // 标题本身也不许被压没
         button.titleLabel?.setContentCompressionResistancePriority(.required, for: .horizontal)

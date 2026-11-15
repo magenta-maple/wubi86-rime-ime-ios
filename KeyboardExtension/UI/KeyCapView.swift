@@ -1,7 +1,9 @@
+import CoreText
 import UIKit
 
 /// 单个键帽：外层为无盲区热区方块，内层 face 才是可见键面（间隙均分进相邻热区）
-/// 整个外层 UIControl 都响应按键；空格支持长按滑移光标；iPad 支持下滑次要字符
+/// 整个外层 UIControl 都响应按键；空格支持长按滑移光标；
+/// iPad 叠字键下滑取次要字符，字母上符 / 123 上划
 final class KeyCapView: UIControl {
     /// 默认把原 6pt 行内缝、约 11pt 行缝各分一半进上下左右 inset
     static let defaultFaceInsets = UIEdgeInsets(top: 5.5, left: 3, bottom: 5.5, right: 3)
@@ -11,6 +13,8 @@ final class KeyCapView: UIControl {
     private let iconView = UIImageView()
     private let capsDotLabel = UILabel()
     private let flickLabel = UILabel()
+    /// 手机字母上划符：按墨迹紧框绘制，不占字行高
+    private let flickSymbolView = UIImageView()
     private let badgeLabel = UILabel()
     private var theme = KeyboardTheme.current(style: .light)
     private(set) var spec: KeySpec
@@ -27,6 +31,10 @@ final class KeyCapView: UIControl {
     private var titleCenterX: NSLayoutConstraint!
     private var titleCenterY: NSLayoutConstraint!
     private var flickTop: NSLayoutConstraint!
+    private var flickSymbolTop: NSLayoutConstraint!
+    private var flickSymbolTrailing: NSLayoutConstraint!
+    private var flickSymbolWidth: NSLayoutConstraint!
+    private var flickSymbolHeight: NSLayoutConstraint!
     private var titleLeading: NSLayoutConstraint!
     private var titleBottom: NSLayoutConstraint!
     private var titleTrailing: NSLayoutConstraint!
@@ -35,6 +43,7 @@ final class KeyCapView: UIControl {
     private var iconLeading: NSLayoutConstraint!
     private var iconBottom: NSLayoutConstraint!
     private var iconTrailing: NSLayoutConstraint!
+    private var flickSymbolSource: String?
 
     var onTouchDown: ((KeyCapView) -> Void)?
     var onTouchUp: ((KeyCapView) -> Void)?
@@ -45,7 +54,7 @@ final class KeyCapView: UIControl {
     var onSpaceCursorStep: ((Int) -> Void)?
     var onSpaceCursorBegan: (() -> Void)?
     var onSpaceCursorEnded: (() -> Void)?
-    /// 本次抬起是否应提交次要字符（下滑）
+    /// 本次抬起是否应提交次要字符（上划 / iPad 叠字下滑）
     private(set) var shouldCommitSecondary = false
 
     private var deleteRepeatTimer: Timer?
@@ -145,6 +154,12 @@ final class KeyCapView: UIControl {
         flickLabel.isHidden = true
         faceView.addSubview(flickLabel)
 
+        flickSymbolView.contentMode = .scaleAspectFit
+        flickSymbolView.translatesAutoresizingMaskIntoConstraints = false
+        flickSymbolView.isHidden = true
+        flickSymbolView.isUserInteractionEnabled = false
+        faceView.addSubview(flickSymbolView)
+
         badgeLabel.textAlignment = .center
         badgeLabel.font = .systemFont(ofSize: 11, weight: .regular)
         badgeLabel.translatesAutoresizingMaskIntoConstraints = false
@@ -167,6 +182,10 @@ final class KeyCapView: UIControl {
         titleBottom.isActive = false
         titleTrailing.isActive = false
         flickTop = flickLabel.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 3)
+        flickSymbolTop = flickSymbolView.topAnchor.constraint(equalTo: faceView.topAnchor, constant: 2)
+        flickSymbolTrailing = flickSymbolView.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -3)
+        flickSymbolWidth = flickSymbolView.widthAnchor.constraint(equalToConstant: 8)
+        flickSymbolHeight = flickSymbolView.heightAnchor.constraint(equalToConstant: 8)
 
         iconCenterX = iconView.centerXAnchor.constraint(equalTo: faceView.centerXAnchor)
         iconCenterY = iconView.centerYAnchor.constraint(equalTo: faceView.centerYAnchor)
@@ -189,9 +208,18 @@ final class KeyCapView: UIControl {
             capsDotLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -3),
             flickTop,
             flickLabel.centerXAnchor.constraint(equalTo: faceView.centerXAnchor),
+            flickSymbolTop,
+            flickSymbolTrailing,
+            flickSymbolWidth,
+            flickSymbolHeight,
             badgeLabel.bottomAnchor.constraint(equalTo: faceView.bottomAnchor, constant: -4),
             badgeLabel.trailingAnchor.constraint(equalTo: faceView.trailingAnchor, constant: -8)
         ])
+    }
+
+    /// 手机字母上划小标点：紧框符号，不用 UILabel 字行高
+    private var usesTightFlickSymbol: Bool {
+        !KeyboardMetrics.isPad && !spec.stacksGlyphs
     }
 
     func apply(spec: KeySpec) {
@@ -199,7 +227,18 @@ final class KeyCapView: UIControl {
         // 特殊键（123 / 换行 / 中英 等）统一用较小字号，不按键宽判断
         let useSpecialTitleSize = spec.isSpecial
         // 叠字时主键略小，给上符留出位置
-        let size = useSpecialTitleSize ? widePointSize : (spec.stacksGlyphs ? letterPointSize * 0.86 : letterPointSize)
+        let size: CGFloat = {
+            if useSpecialTitleSize { return widePointSize }
+            if spec.stacksGlyphs { return letterPointSize * 0.86 }
+            // 英文小写字形视觉偏小，iPhone 键面字号 +3
+            if !KeyboardMetrics.isPad,
+               spec.title.count == 1,
+               let ch = spec.title.first,
+               ch.isLetter, ch.isLowercase {
+                return letterPointSize + 3
+            }
+            return letterPointSize
+        }()
         let weight: UIFont.Weight = useSpecialTitleSize ? .medium : spec.titleWeight
         titleLabel.font = .systemFont(ofSize: size, weight: weight)
         // 次要字符随键面缩放；叠字键上符更大，接近系统数字行
@@ -229,9 +268,25 @@ final class KeyCapView: UIControl {
         }
 
         if let secondary = spec.secondaryTitle, !secondary.isEmpty {
-            flickLabel.text = secondary
-            flickLabel.isHidden = false
+            if usesTightFlickSymbol {
+                flickLabel.text = nil
+                flickLabel.isHidden = true
+                flickSymbolSource = secondary
+                flickSymbolTop.constant = 2
+                flickSymbolTrailing.constant = -3
+                applyTightFlickSymbolImage()
+                flickSymbolView.isHidden = false
+            } else {
+                flickSymbolSource = nil
+                flickSymbolView.image = nil
+                flickSymbolView.isHidden = true
+                flickLabel.text = secondary
+                flickLabel.isHidden = false
+            }
         } else {
+            flickSymbolSource = nil
+            flickSymbolView.image = nil
+            flickSymbolView.isHidden = true
             flickLabel.text = nil
             flickLabel.isHidden = true
         }
@@ -248,6 +303,47 @@ final class KeyCapView: UIControl {
         applyTitleAnchor(spec.titleAnchor)
         refreshColors()
         setNeedsLayout()
+    }
+
+    /// 按字形墨迹紧框栅格化，高度仅为符号内容高度
+    private func applyTightFlickSymbolImage() {
+        guard let text = flickSymbolSource, !text.isEmpty else {
+            flickSymbolView.image = nil
+            return
+        }
+        // 比原先紧框符号大 2 号
+        let pointSize = max(6, (letterPointSize * 0.32).rounded()) + 2
+        let font = UIFont.systemFont(ofSize: pointSize, weight: .regular)
+        guard let image = Self.tightSymbolTemplateImage(text, font: font) else {
+            flickSymbolView.image = nil
+            return
+        }
+        flickSymbolWidth.constant = image.size.width
+        flickSymbolHeight.constant = image.size.height
+        flickSymbolView.image = image
+    }
+
+    private static func tightSymbolTemplateImage(_ string: String, font: UIFont) -> UIImage? {
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: UIColor.black
+        ]
+        let attributed = NSAttributedString(string: string, attributes: attrs)
+        let line = CTLineCreateWithAttributedString(attributed)
+        var ink = CTLineGetImageBounds(line, nil)
+        guard ink.width > 0.5, ink.height > 0.5 else { return nil }
+        ink = ink.insetBy(dx: -0.5, dy: -0.5)
+        let size = CGSize(width: ceil(ink.width), height: ceil(ink.height))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.opaque = false
+        format.scale = UIScreen.main.scale
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            let cg = ctx.cgContext
+            cg.translateBy(x: -ink.origin.x, y: ink.origin.y + ink.height)
+            cg.scaleBy(x: 1, y: -1)
+            CTLineDraw(line, cg)
+        }
+        return image.withRenderingMode(.alwaysTemplate)
     }
 
     // 叠字键：主键下移，上符留在顶部。先改约束再布局，避免晚一帧
@@ -301,11 +397,20 @@ final class KeyCapView: UIControl {
 
     private func refreshColors() {
         let pressed = isHighlighted || isSelected || isSpaceCursorMode || deleteArmed
-        let base = spec.isSpecial ? theme.specialKeyFill : theme.keyFill
-        let pressedFill = spec.isSpecial ? theme.specialKeyPressedFill : theme.keyPressedFill
+        let primary = spec.fillStyle == .primary
+        let disabled = spec.fillStyle == .disabled
+        let base: UIColor = {
+            if primary { return theme.primaryActionFill }
+            return spec.isSpecial ? theme.specialKeyFill : theme.keyFill
+        }()
+        let pressedFill: UIColor = {
+            if primary { return theme.primaryActionPressedFill }
+            return spec.isSpecial ? theme.specialKeyPressedFill : theme.keyPressedFill
+        }()
         if pressed {
             // 真正按下的瞬间才用 HDR 高亮；闩住的修饰键保持普通按下色
-            let hdrEligible = isHighlighted || isSpaceCursorMode || deleteArmed
+            // 蓝底主操作键保持系统蓝，不走强调色 HDR
+            let hdrEligible = !primary && (isHighlighted || isSpaceCursorMode || deleteArmed)
             if hdrEligible,
                KeyboardPrefs.hdrKeyPressEnabled,
                let hdr = KeyPressEDR.highlightColor(accent: theme.accent, screen: window?.windowScene?.screen) {
@@ -320,29 +425,38 @@ final class KeyCapView: UIControl {
             KeyPressEDR.setExtendedRange(false, on: faceView.layer)
             faceView.backgroundColor = base
         }
-        // 下滑时主字号显示次要字符，颜色用主色
+        let titleColor: UIColor = {
+            if primary { return theme.primaryActionTitle }
+            if disabled { return theme.keyTitle.withAlphaComponent(0.35) }
+            return theme.keyTitle
+        }()
+        // 划选次要字符时主字号显示该字符，颜色用主色
         if shouldCommitSecondary, let secondary = spec.secondaryTitle, !secondary.isEmpty {
             titleLabel.text = secondary
-            titleLabel.textColor = theme.keyTitle
+            titleLabel.textColor = titleColor
             flickLabel.alpha = 0.2
+            flickSymbolView.alpha = 0.2
         } else {
             if spec.systemImage == nil {
                 titleLabel.text = spec.title
             }
-            titleLabel.textColor = theme.keyTitle
+            titleLabel.textColor = titleColor
             flickLabel.alpha = 1
+            flickSymbolView.alpha = 1
         }
-        capsDotLabel.textColor = theme.keyTitle.withAlphaComponent(0.55)
-        // iPad 附加字符更浅，避免盖住主键字母
+        capsDotLabel.textColor = titleColor.withAlphaComponent(0.55)
+        // iPad 附加字符更浅，避免盖住主键字母；手机紧框符号略淡
         let flickAlpha: CGFloat = {
             if KeyboardMetrics.isPad {
                 return spec.stacksGlyphs ? 0.5 : 0.28
             }
-            return spec.stacksGlyphs ? 0.9 : 0.45
+            return spec.stacksGlyphs ? 0.9 : 0.4
         }()
-        flickLabel.textColor = theme.keyTitle.withAlphaComponent(flickAlpha)
-        badgeLabel.textColor = theme.keyTitle.withAlphaComponent(0.4)
-        iconView.tintColor = spec.imageTint ?? theme.keyTitle
+        let flickColor = titleColor.withAlphaComponent(flickAlpha)
+        flickLabel.textColor = flickColor
+        flickSymbolView.tintColor = flickColor
+        badgeLabel.textColor = titleColor.withAlphaComponent(0.4)
+        iconView.tintColor = primary ? theme.primaryActionTitle : (spec.imageTint ?? titleColor)
     }
 
     override var isHighlighted: Bool {
@@ -546,13 +660,21 @@ final class KeyCapView: UIControl {
     }
 
     private func updateFlick(with screenY: CGFloat) {
-        guard let secondary = spec.secondaryTitle, !secondary.isEmpty else { return }
         let dy = screenY - touchStartY
-        let flicked = dy >= flickDistance
+        // 123：上划等同长按，进拨号数字页
+        if supportsActionLongPress {
+            if dy <= -flickDistance, !actionLongPressFired {
+                actionLongPressFired = true
+                cancelActionLongPressTimer()
+                onActionLongPress?(self)
+            }
+            return
+        }
+        guard let secondary = spec.secondaryTitle, !secondary.isEmpty else { return }
+        // 叠字键（iPad）下滑；字母上符上划朝向顶部小字
+        let flicked = spec.stacksGlyphs ? (dy >= flickDistance) : (dy <= -flickDistance)
         guard flicked != shouldCommitSecondary else { return }
         shouldCommitSecondary = flicked
-        // 一旦下滑选次要字符，取消功能键长按，避免误进拨号盘
-        if flicked { cancelActionLongPressTimer() }
         refreshColors()
     }
 

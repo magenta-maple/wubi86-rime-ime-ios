@@ -27,6 +27,28 @@ final class TextProxyAdapter {
         }
     }
 
+    /// 系统键盘：默认换行灰键；前往/搜索/发送等为蓝键；自动启用且无内容时灰显
+    func returnKeyPresentation(hasComposition: Bool) -> (title: String, fillStyle: KeyFillStyle) {
+        let title = returnKeyTitle
+        guard isActionReturnKey else {
+            return (title, .standard)
+        }
+        if proxy?.enablesReturnKeyAutomatically == true {
+            let ready = (proxy?.hasText == true) || hasComposition
+            return (title, ready ? .primary : .disabled)
+        }
+        return (title, .primary)
+    }
+
+    private var isActionReturnKey: Bool {
+        switch proxy?.returnKeyType {
+        case .go, .google, .join, .next, .route, .search, .send, .yahoo, .done, .emergencyCall, .continue:
+            return true
+        default:
+            return false
+        }
+    }
+
     func insertText(_ text: String) {
         proxy?.insertText(text)
     }

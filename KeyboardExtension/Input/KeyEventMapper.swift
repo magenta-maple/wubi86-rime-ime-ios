@@ -3,13 +3,15 @@ import UIKit
 /// 按键语义（与显示文案解耦）
 enum KeyAction: Equatable {
     case character(String)
-    /// 下滑次要字符等：清组词后直出，不走 Rime（避免数字被当成选词）
+    /// 上划/下滑次要字符等：清组词后直出，不走 Rime（避免数字被当成选词）
     case literal(String)
     case space
     case returnKey
     case delete
     /// 向前删除（Magic Keyboard 顶排 delete.right）
     case deleteForward
+    /// 选当前页第 n 个候选（0 起）。实体错位主键盘回删左侧用 1 选第二位
+    case selectCandidate(Int)
     case shift
     case switchToLetters
     case switchToNumbers
@@ -46,6 +48,13 @@ enum KeyTitleAnchor {
     case bottomTrailing
 }
 
+/// 键面填色：普通灰/白、系统蓝主操作、未就绪灰显
+enum KeyFillStyle: Equatable {
+    case standard
+    case primary
+    case disabled
+}
+
 struct KeySpec {
     let title: String
     let action: KeyAction
@@ -62,7 +71,7 @@ struct KeySpec {
     let symbolPointSize: CGFloat
     /// 键面字重（中文粗体）
     let titleWeight: UIFont.Weight
-    /// 下滑输入的次要字符（iPad Key Flick）
+    /// 次要字符：手机字母上划 / iPad 叠字下滑
     let secondaryTitle: String?
     /// 空格等角标（如中文「五」）
     let badgeTitle: String?
@@ -71,6 +80,8 @@ struct KeySpec {
     let stacksGlyphs: Bool
     /// 为 true 时不按左右侧自动改锚点
     let locksTitleAnchor: Bool
+    /// 换行等主操作键用系统蓝
+    let fillStyle: KeyFillStyle
 
     init(
         title: String,
@@ -87,7 +98,8 @@ struct KeySpec {
         badgeTitle: String? = nil,
         titleAnchor: KeyTitleAnchor = .center,
         stacksGlyphs: Bool = false,
-        locksTitleAnchor: Bool = false
+        locksTitleAnchor: Bool = false,
+        fillStyle: KeyFillStyle = .standard
     ) {
         self.title = title
         self.action = action
@@ -104,6 +116,7 @@ struct KeySpec {
         self.titleAnchor = titleAnchor
         self.stacksGlyphs = stacksGlyphs
         self.locksTitleAnchor = locksTitleAnchor
+        self.fillStyle = fillStyle
     }
 
     // 仅改标题锚点，其它字段保持不变
@@ -123,7 +136,8 @@ struct KeySpec {
             badgeTitle: badgeTitle,
             titleAnchor: titleAnchor,
             stacksGlyphs: stacksGlyphs,
-            locksTitleAnchor: locksTitleAnchor
+            locksTitleAnchor: locksTitleAnchor,
+            fillStyle: fillStyle
         )
     }
 }

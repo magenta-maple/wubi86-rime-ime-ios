@@ -100,6 +100,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var rankFinishing = false
     // 宿主读不到光标前文字时，用最近上屏的字符判断数字后的半角标点。
     private var caretTail = ""
+    /// 上次按宿主 keyboardType 同步过的类型，避免输入过程中反复把用户手动切回的中文打回去
+    private var lastSyncedKeyboardType: UIKeyboardType?
 
     // 键盘左右边缘是按键区域，优先交给键盘处理，避免系统边缘手势延迟回删等按键
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
@@ -110,6 +112,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         super.viewDidLoad()
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         setupKeyboard()
+        syncReturnKey()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(reloadUserDictFromSync),
@@ -122,8 +125,9 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
-        keyboardView.updateReturnKey(textProxy.returnKeyTitle)
+        syncReturnKey()
         keyboardView.applyTraitCollection(traitCollection)
+        keyboardView.reloadPhoneLayoutFromPrefs()
         // 连接建立后再读；系统已提供底部切换入口时不在键面画地球键
         syncNeedsInputModeSwitchKey()
         // 每次键盘出现从前往引号开始，避免沿用上次的后引号。
@@ -138,15 +142,18 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         UserDictAutoSync.activate()
         keyboardView.setRecentHanziAvailable(!RecentHanziStore.characters.isEmpty)
         refreshCandidates()
+        syncEnglishModeForHostField()
         // 切换输入法后系统会重布高度，下一帧再校准固定高度
         DispatchQueue.main.async { [weak self] in
             self?.syncNeedsInputModeSwitchKey()
             self?.syncKeyboardHeight()
+            self?.syncEnglishModeForHostField()
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        lastSyncedKeyboardType = nil
         feedback.stopKeepingWarm()
         // 键盘进程同样不能把 flock 带到挂起。
         UserDictAutoSync.pauseForBackground()
@@ -192,7 +199,41 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func textDidChange(_ textInput: (any UITextInput)?) {
         super.textDidChange(textInput)
-        keyboardView.updateReturnKey(textProxy.returnKeyTitle)
+        syncReturnKey()
+        syncEnglishModeForHostField()
+    }
+
+    /// 邮箱、网址、ASCII 框自动英文直出；其它框回到五笔。同一框内用户手动切中文后不再强制。
+    private func syncEnglishModeForHostField() {
+        let type = textDocumentProxy.keyboardType ?? .default
+        if lastSyncedKeyboardType != type {
+            lastSyncedKeyboardType = type
+            keyboardView.setHostKeyboardType(type)
+        }
+        let wantsEnglish: Bool
+        switch type {
+        case .emailAddress, .URL, .asciiCapable:
+            wantsEnglish = true
+        default:
+            wantsEnglish = false
+        }
+        guard keyboardView.isEnglishMode != wantsEnglish else { return }
+        if keyboardView.isRankPanelVisible {
+            finishCandidateRank()
+        }
+        if keyboardView.isPickingRecentHanzi {
+            keyboardView.endPickingRecentHanzi()
+        }
+        if keyboardView.isAddWordMode {
+            keyboardView.endAddWord()
+        }
+        keyboardView.setEnglishMode(wantsEnglish)
+        enqueueKey(.toggleLanguage)
+    }
+
+    private func syncReturnKey() {
+        let presentation = textProxy.returnKeyPresentation(hasComposition: !lastPreedit.isEmpty)
+        keyboardView.updateReturnKey(title: presentation.title, fillStyle: presentation.fillStyle)
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -313,7 +354,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         if flags.addWord, flags.editingCode { return false }
         if !pendingRimeKeys.isEmpty {
             switch key {
-            case .character, .space, .delete, .deleteForward, .returnKey: return true
+            case .character, .space, .delete, .deleteForward, .returnKey, .selectCandidate: return true
             default: return false
             }
         }
@@ -347,7 +388,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             performUI { self.applyCandidatePaint(nil) }
             return
         }
-        let preedit = snap.preedit ?? ""
+        let preedit = snap.preedit
         let rimeCandidates = engine.allCandidates()
         let rimeTexts = rimeCandidates.map(\.text)
         let rimeComments = rimeCandidates.map(\.comment)
@@ -394,6 +435,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             displayedCandidates = []
             displayedCandidateComments = []
             specialCandidateCount = 0
+            syncReturnKey()
             return
         }
         lastPreedit = paint.preedit
@@ -410,6 +452,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
             )
         }
         keyboardView.setCandidateRankAvailable(canRankCandidates)
+        syncReturnKey()
     }
 
     private func candidateComments(rime: [String], texts: [String], preedit: String) -> [String] {
@@ -465,7 +508,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private func applyEmptyCodeClear() {
         guard KeyboardPrefs.clearEmptyCode else { return }
         guard engine.isReady, let snap = engine.peekSnapshot(), snap.isComposing else { return }
-        let preedit = snap.preedit ?? ""
+        let preedit = snap.preedit
         guard Self.isFullFourCode(code(for: preedit)), snap.candidates.isEmpty else { return }
         guard DateTimeCandidates.candidates(for: preedit) == nil else { return }
         engine.clearComposition()
@@ -475,7 +518,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private func applyUniqueFourCodeSelect() {
         guard KeyboardPrefs.autoSelectUniqueFourCode else { return }
         guard engine.isReady, let snap = engine.peekSnapshot(), snap.isComposing else { return }
-        let preedit = snap.preedit ?? ""
+        let preedit = snap.preedit
         guard Self.isFullFourCode(code(for: preedit)) else { return }
         guard DateTimeCandidates.candidates(for: preedit) == nil else { return }
         guard engine.allCandidates().count == 1 else { return }
@@ -761,7 +804,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         case .character(let text):
             handleCharacter(text, flags: flags)
         case .literal(let text):
-            // 下滑次要字符：清组词后直出
+            // 上划/下滑次要字符：清组词后直出
             handleLiteral(text, flags: flags)
         case .space:
             handleSpace(flags: flags)
@@ -771,6 +814,8 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
             handleDelete(flags: flags)
         case .deleteForward:
             handleDeleteForward(flags: flags)
+        case .selectCandidate(let index):
+            handleSelectCandidateKey(index, flags: flags)
         case .toggleLanguage:
             if engine.isReady, engine.snapshot()?.isComposing == true {
                 engine.clearComposition()
@@ -952,7 +997,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
     }
 
-    // 下滑次要字符：组词中先清空，再直出（数字不会被 Rime 当成选词）
+    // 上划/下滑次要字符：组词中先清空，再直出（数字不会被 Rime 当成选词）
     private func handleLiteral(_ text: String, flags: InputFlags) {
         if flags.command {
             handleCharacter(text, flags: flags)
@@ -1181,6 +1226,19 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         }
     }
 
+    /// 实体错位主键盘「2」：有第二候选则上屏，没有则忽略
+    private func handleSelectCandidateKey(_ index: Int, flags: InputFlags) {
+        if flags.addWord, flags.editingCode { return }
+        if flags.english { return }
+        if !flags.punct.isEmpty {
+            guard flags.punct.indices.contains(index) else { return }
+            resolveSelect(index, flags: flags)
+            return
+        }
+        guard flags.displayed.indices.contains(index) else { return }
+        resolveSelect(index, flags: flags)
+    }
+
     private func handleSpace(flags: InputFlags) {
         if sendCommandModifiedKey(0x20, flags: flags) { return }
         if !flags.punct.isEmpty {
@@ -1282,7 +1340,7 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
 
     private func commitRawOnQueue() {
         guard engine.isReady, let snap = engine.snapshot(), snap.isComposing else { return }
-        let preedit = snap.preedit ?? ""
+        let preedit = snap.preedit
         _ = engine.processKey(0xff0d, modifiers: 0)
         if let text = engine.commitText(), !text.isEmpty {
             performUI { self.insertCommittedText(text) }

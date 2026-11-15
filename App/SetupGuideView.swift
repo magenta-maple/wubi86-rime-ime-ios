@@ -454,9 +454,20 @@ private struct LookAndFeelSettingsView: View {
     @State private var hdrKeyPress = KeyboardPrefs.hdrKeyPressEnabled
     @State private var hdrBrightnessLevel = KeyboardPrefs.hdrBrightnessLevel
     @State private var centerCandidates = KeyboardPrefs.centerCandidatesOnWideScreen
+    @State private var phonePhysicalStagger = KeyboardPrefs.phonePhysicalStagger
 
     var body: some View {
         List {
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                Section {
+                    PhoneStaggerSchemePicker(physical: $phonePhysicalStagger)
+                } header: {
+                    Text("键位错位")
+                } footer: {
+                    Text("系统式接近 iPhone 自带键盘：第二排半格错位，Shift 与回删同宽。实体错位按真实键盘相对第一排对齐，Shift 更窄；回删左边中文是「2」上屏第二候选，英文时改成邮箱 @、其它环境 .。重新打开键盘后生效。")
+                }
+            }
+
             Section {
                 Toggle("候选居中显示", isOn: $centerCandidates)
                     .onChange(of: centerCandidates) { value in
@@ -637,6 +648,7 @@ private struct LookAndFeelSettingsView: View {
             hdrKeyPress = KeyboardPrefs.hdrKeyPressEnabled
             hdrBrightnessLevel = KeyboardPrefs.hdrBrightnessLevel
             centerCandidates = KeyboardPrefs.centerCandidatesOnWideScreen
+            phonePhysicalStagger = KeyboardPrefs.phonePhysicalStagger
         }
     }
 
@@ -905,6 +917,119 @@ private struct SchemeSettingsView: View {
                 }
             }
         }
+    }
+}
+
+/// iPhone 两种错位方案：图形对比 + 点选
+private struct PhoneStaggerSchemePicker: View {
+    @Binding var physical: Bool
+
+    var body: some View {
+        VStack(spacing: 14) {
+            schemeButton(physical: false, title: "系统式", subtitle: "接近系统键盘")
+            schemeButton(physical: true, title: "实体错位", subtitle: "对齐真实键盘")
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func schemeButton(physical option: Bool, title: String, subtitle: String) -> some View {
+        Button {
+            physical = option
+            KeyboardPrefs.phonePhysicalStagger = option
+        } label: {
+            HStack(spacing: 12) {
+                PhoneStaggerDiagram(physical: option)
+                    .frame(height: 74)
+                    .padding(8)
+                    .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: physical == option ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(physical == option ? Color.accentColor : Color.secondary.opacity(0.35))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(physical == option ? [.isSelected] : [])
+        .accessibilityLabel("\(title)，\(subtitle)")
+    }
+}
+
+/// 三排迷你键面：画出第二排半格 vs 实体错位、Shift 宽窄的差别
+private struct PhoneStaggerDiagram: View {
+    var physical: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let gap: CGFloat = 1.6
+            let unit = geo.size.width / 10
+            let rowH = max((geo.size.height - gap * 2) / 3, 8)
+            VStack(spacing: gap) {
+                diagramRow(pad: 0, widths: Array(repeating: 1, count: 10), labels: qLabels, specials: [], unit: unit, height: rowH)
+                diagramRow(
+                    pad: physical ? 0.28 : 0.5,
+                    widths: Array(repeating: 1, count: 9),
+                    labels: aLabels,
+                    specials: [],
+                    unit: unit,
+                    height: rowH
+                )
+                diagramRow(
+                    pad: 0,
+                    widths: physical
+                        ? [0.87] + Array(repeating: 1, count: 8) + [1.13]
+                        : [1.5] + Array(repeating: 1, count: 7) + [1.5],
+                    labels: physical ? zPhysicalLabels : zLabels,
+                    specials: physical ? [0, 8, 9] : [0, 8],
+                    unit: unit,
+                    height: rowH
+                )
+            }
+        }
+    }
+
+    private var qLabels: [String] { Array("QWERTYUIOP").map(String.init) }
+    private var aLabels: [String] { Array("ASDFGHJKL").map(String.init) }
+    private var zLabels: [String] { ["⇧"] + Array("ZXCVBNM").map(String.init) + ["⌫"] }
+    private var zPhysicalLabels: [String] { ["⇧"] + Array("ZXCVBNM").map(String.init) + ["2", "⌫"] }
+
+    private func diagramRow(
+        pad: CGFloat,
+        widths: [CGFloat],
+        labels: [String],
+        specials: Set<Int>,
+        unit: CGFloat,
+        height: CGFloat
+    ) -> some View {
+        HStack(spacing: 0) {
+            if pad > 0 {
+                Color.clear.frame(width: pad * unit, height: height)
+            }
+            ForEach(Array(widths.enumerated()), id: \.offset) { index, width in
+                let special = specials.contains(index)
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(special ? Color.secondary.opacity(0.45) : Color.secondary.opacity(0.22))
+                    .overlay {
+                        Text(labels.indices.contains(index) ? labels[index] : "")
+                            .font(.system(size: special ? 8 : 7, weight: special ? .semibold : .regular))
+                            .foregroundStyle(.primary.opacity(0.85))
+                            .minimumScaleFactor(0.5)
+                            .lineLimit(1)
+                    }
+                    .frame(width: max(width * unit - 1.2, 2), height: height)
+                    .padding(.horizontal, 0.6)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: height)
     }
 }
 

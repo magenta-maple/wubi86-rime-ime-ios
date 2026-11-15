@@ -29,6 +29,8 @@ enum KeyboardPrefs {
     private static let hdrKeyPressKey = "keyboard.keyPress.hdr"
     /// HDR 按下亮度档位（0 弱 … 4 最亮）
     private static let hdrBrightnessLevelKey = "keyboard.keyPress.hdr.brightness"
+    /// iPhone：是否用真实键盘错位（默认关，沿用系统式半格错位）
+    private static let phonePhysicalStaggerKey = "keyboard.phone.physicalStagger"
 
     /// 震动力度最大档位（极轻…极重）
     static let hapticIntensityMaxLevel = 4
@@ -127,6 +129,12 @@ enum KeyboardPrefs {
     /// 高档位用 rigid 触感，手感更「实」
     static var hapticUsesRigidStyle: Bool {
         hapticIntensityLevel >= 3
+    }
+
+    /// iPhone 字母/符号页是否按真实键盘相对第一排错位。默认关，仍用系统键盘那种半格错位。
+    static var phonePhysicalStagger: Bool {
+        get { defaults.bool(forKey: phonePhysicalStaggerKey) }
+        set { defaults.set(newValue, forKey: phonePhysicalStaggerKey) }
     }
 
     /// 数字或符号页上点下数字、标点、符号后，是否回到字母页。默认关。

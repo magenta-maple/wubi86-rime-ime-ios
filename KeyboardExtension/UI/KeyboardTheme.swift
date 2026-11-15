@@ -25,6 +25,10 @@ struct KeyboardTheme {
     /// 功能键按下色
     let specialKeyPressedFill: UIColor
     let keyTitle: UIColor
+    /// 搜索/发送/完成等主操作换行键，对齐系统蓝
+    let primaryActionFill: UIColor
+    let primaryActionPressedFill: UIColor
+    let primaryActionTitle: UIColor
     let accent: UIColor
     let candidateBackground: UIColor
     let separator: UIColor
@@ -50,6 +54,12 @@ struct KeyboardTheme {
             keyPressedFill: isPad ? padPressed : functionFill,
             specialKeyPressedFill: isPad ? padPressed : letterFill,
             keyTitle: .label,
+            primaryActionFill: .systemBlue,
+            // 按下略加深，避免蓝键看不出反馈
+            primaryActionPressedFill: dark
+                ? UIColor(red: 0.02, green: 0.38, blue: 0.85, alpha: 1)
+                : UIColor(red: 0.0, green: 0.38, blue: 0.85, alpha: 1),
+            primaryActionTitle: .white,
             // 从 App Group 读取可配置强调色
             accent: KeyboardPrefs.accentColor,
             candidateBackground: .clear,

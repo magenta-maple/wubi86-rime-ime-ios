@@ -48,6 +48,17 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     static let magicCommandUnits: CGFloat = 1.30
     static let magicSpaceUnits: CGFloat = 5.67
     static let magicModifierUnits: CGFloat = 1
+    // 手机：以第一排 10 键为基准，第二/三排按 Magic Keyboard Caps、Shift 相对 Tab 的错位
+    static var phoneSecondRowStaggerUnits: CGFloat { magicCapsUnits - magicTabUnits }
+    static var phoneThirdRowStaggerUnits: CGFloat { magicShiftUnits - magicTabUnits }
+
+    static func phoneStaggerUnits(rowIndex: Int) -> CGFloat {
+        switch rowIndex {
+        case 1: return phoneSecondRowStaggerUnits
+        case 2: return phoneThirdRowStaggerUnits
+        default: return 0
+        }
+    }
     // 数字键面高约为字母的 44/58
     static let magicNumberFaceRatio: CGFloat = 44.0 / 58.0
     // 13 寸 / 12.9 寸短边约 1024–1032pt；11 寸四排、13 寸五排
@@ -155,6 +166,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     private(set) var isEnglishMode = false
     /// 系统未提供底部切换入口时，在键面显示地球键
     private(set) var needsInputModeSwitchKey = false
+    /// 宿主输入框类型：实体错位英文下回删左侧键用 @（邮箱）或 .（其它）
+    private(set) var hostKeyboardType: UIKeyboardType = .default
     private var isShifted = false
     private var isCapsLocked = false
     /// Command 已闩住，下一记按键带 Super 修饰
@@ -164,9 +177,13 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     /// 用于判定双击 shift
     private var lastShiftTapAt: CFTimeInterval = 0
     private var returnTitle = "换行"
+    private var returnFillStyle: KeyFillStyle = .standard
     private var keyViews: [KeyCapView] = []
     private var keyGridRows: [[(minX: CGFloat, maxX: CGFloat, key: KeyCapView)]] = []
     private var activeTouches: [ObjectIdentifier: KeyCapView] = [:]
+    private var appliedPhysicalStagger = false
+    /// 最近一次按下上屏的字符键，上划改次要字符时只替换这一颗
+    private var lastCommittedCharacterKey: ObjectIdentifier?
     private var appliedLetterPointSize: CGFloat = 0
     private var appliedFaceRadius: CGFloat = -1
     private var appliedFaceInset: CGFloat = -1
@@ -249,7 +266,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        for touch in touches {
+        // 同一批触点按按下时间排序，避免 Set 无序打乱编码
+        for touch in touches.sorted(by: { $0.timestamp < $1.timestamp }) {
             guard let key = keyForTouch(at: touch.location(in: self)) else { continue }
             // 地球键由自身 UIControl 接收，不要再路由一次
             if case .nextInputMode = key.spec.action { continue }
@@ -284,6 +302,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     private func cancelActiveTouches() {
         activeTouches.values.forEach { $0.cancelRoutedTouch() }
         activeTouches.removeAll()
+        lastCommittedCharacterKey = nil
         // 换页会拆掉符号键；按下时记下的三角还停在旧坐标，必须一起隐藏
         popup.hide()
     }
@@ -490,6 +509,12 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         candidateBar.setEnglishMode(isEnglishMode)
     }
 
+    /// 设置页改了 iPhone 错位方案后，下次弹出键盘时重铺键面
+    func reloadPhoneLayoutFromPrefs() {
+        guard KeyboardPrefs.phonePhysicalStagger != appliedPhysicalStagger else { return }
+        reloadKeys()
+    }
+
     func setPage(_ page: KeyboardPage) {
         guard self.page != page else { return }
         self.page = page
@@ -505,7 +530,13 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
 
     /// 切换中英文
     func toggleLanguage() {
-        isEnglishMode.toggle()
+        setEnglishMode(!isEnglishMode)
+    }
+
+    /// 按宿主输入框类型切入/切出英文直出；未变化时不重铺键面
+    func setEnglishMode(_ english: Bool) {
+        guard isEnglishMode != english else { return }
+        isEnglishMode = english
         isShifted = false
         isCapsLocked = false
         lastShiftTapAt = 0
@@ -516,6 +547,15 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         }
         reloadKeys()
         candidateBar.setEnglishMode(isEnglishMode)
+    }
+
+    /// 邮箱框用 @，网址/ASCII/普通英文用 .
+    func setHostKeyboardType(_ type: UIKeyboardType) {
+        guard hostKeyboardType != type else { return }
+        hostKeyboardType = type
+        if usesPhysicalPhoneStagger, isEnglishMode, page == .letters {
+            reloadKeys()
+        }
     }
 
     /// 系统已在键盘下方提供切换入口时为 false，键面不画地球键
@@ -600,7 +640,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                     showsPopup: false,
                     systemImage: shiftImage,
                     showsCornerDot: isCapsLocked,
-                    symbolPointSize: 17,
+                    symbolPointSize: key.spec.symbolPointSize,
                     // 保持左右 Shift 贴底侧对齐
                     titleAnchor: key.spec.titleAnchor
                 ))
@@ -648,8 +688,12 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         }
     }
 
-    func updateReturnKey(_ title: String) {
+    func updateReturnKey(title: String, fillStyle: KeyFillStyle) {
+        let titleChanged = returnTitle != title
+        let fillChanged = returnFillStyle != fillStyle
         returnTitle = title
+        returnFillStyle = fillStyle
+        guard titleChanged || fillChanged else { return }
         let pad = usesPadKeyLayoutNow
         if page == .letters || page == .numbers || page == .symbols || page == .numpad {
             for key in keyViews where key.spec.action == .returnKey {
@@ -657,13 +701,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                     // iPad 回车用图标，贴右下；保留当前行宽（13 寸侧键更宽）
                     key.apply(spec: padReturnKey(widthFactor: key.spec.widthFactor))
                 } else {
-                    key.apply(spec: KeySpec(
-                        title: title,
-                        action: .returnKey,
-                        widthFactor: 2.1,
-                        isSpecial: true,
-                        showsPopup: false
-                    ))
+                    key.apply(spec: phoneReturnKey(widthFactor: key.spec.widthFactor))
                 }
             }
         }
@@ -672,6 +710,23 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
     private var usesPadKeyLayoutNow: Bool {
         let width = bounds.width > 1 ? bounds.width : UIScreen.main.bounds.width
         return Self.usesPadKeyLayout(keyboardWidth: width)
+    }
+
+    /// iPhone 实体错位：第二/三排按真实键盘相对第一排偏移。默认关。
+    private var usesPhysicalPhoneStagger: Bool {
+        KeyboardPrefs.phonePhysicalStagger
+    }
+
+    /// 系统式只铺字母页前三行；实体错位时数字/符号页同样错位
+    private var usesPhoneUniformRows: Bool {
+        switch page {
+        case .letters:
+            return true
+        case .numbers, .symbols:
+            return usesPhysicalPhoneStagger
+        default:
+            return false
+        }
     }
 
     private var usesPad13KeyLayoutNow: Bool {
@@ -706,6 +761,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         let pad = usesPadKeyLayoutNow
         appliedUsesPadLayout = pad
         appliedUsesPad13Layout = usesPad13KeyLayoutNow
+        appliedPhysicalStagger = KeyboardPrefs.phonePhysicalStagger
         let layout = layoutForCurrentPage()
         for (rowIndex, row) in layout.enumerated() {
             let keyStart = keyViews.count
@@ -845,8 +901,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             layoutPadMagicRow(specs, in: container)
         } else if page == .numpad {
             layoutEqualWidthRow(specs, in: container)
-        } else if page == .letters, rowIndex <= 2 {
-            // 手机字母页前三行：字母键统一为宽度 1/10
+        } else if usesPhoneUniformRows, rowIndex <= 2 {
             layoutUniformLetterRow(specs, rowIndex: rowIndex, in: container)
         } else {
             layoutProportionalRow(specs, in: container)
@@ -879,21 +934,10 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         } else if page == .numpad {
             let unit = 1.0 / CGFloat(max(specs.count, 1))
             widths = specs.map { _ in unit }
-        } else if page == .letters, rowIndex <= 2 {
-            let unit: CGFloat = 0.1
-            cursor = rowIndex == 1 ? unit * 0.5 : 0
-            let letterCount = specs.filter {
-                if case .character = $0.action { return true }
-                return false
-            }.count
-            let specialCount = specs.count - letterCount
-            let specialWidth = rowIndex == 2 && specialCount > 0
-                ? (1 - CGFloat(letterCount) * unit) / CGFloat(specialCount)
-                : unit
-            widths = specs.map {
-                if case .character = $0.action { return unit }
-                return specialWidth
-            }
+        } else if usesPhoneUniformRows, rowIndex <= 2 {
+            let plan = phoneRowPlan(specs: specs, rowIndex: rowIndex)
+            cursor = plan.leadingPad
+            widths = plan.widths
         } else {
             let total = max(specs.reduce(CGFloat(0)) { $0 + $1.widthFactor }, 0.01)
             widths = specs.map { $0.widthFactor / total }
@@ -1142,13 +1186,54 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         NSLayoutConstraint.activate(constraints)
     }
 
-    /// 字母键等宽：以全宽 / 10 为单元；第二行两侧各空半键；第三行 Shift/删格均分余量
-    private func layoutUniformLetterRow(_ specs: [KeySpec], rowIndex: Int, in container: UIView) {
+    /// 手机等宽行。系统式：第二排半格、Shift/回删均分。实体错位：按真实键盘相对第一排偏移，Shift 吃掉左侧空隙。
+    private func phoneRowPlan(specs: [KeySpec], rowIndex: Int) -> (leadingPad: CGFloat, widths: [CGFloat]) {
         let unit: CGFloat = 0.1
-        let sidePad: CGFloat = (rowIndex == 1) ? unit * 0.5 : 0
+        func isLetter(_ spec: KeySpec) -> Bool {
+            if case .character = spec.action { return true }
+            return false
+        }
+        let letterCount = specs.filter(isLetter).count
+        if !usesPhysicalPhoneStagger {
+            let leadingPad: CGFloat = rowIndex == 1 ? unit * 0.5 : 0
+            let specials = specs.count - letterCount
+            let remain = max(1 - leadingPad - CGFloat(letterCount) * unit, 0.01)
+            let specialWidth = specials > 0 ? remain / CGFloat(specials) : unit
+            let widths = specs.map { isLetter($0) ? unit : specialWidth }
+            return (leadingPad, widths)
+        }
+
+        let stagger = Self.phoneStaggerUnits(rowIndex: rowIndex) * unit
+        let leadingSpecials = specs.prefix { !isLetter($0) }.count
+        let trailingSpecials = specs.count - leadingSpecials - letterCount
+        // 回删左边的「2」等按字母宽；最后一颗（回删）吃剩余
+        let midTrailing = max(trailingSpecials - 1, 0)
+        let lettersWidth = CGFloat(letterCount + midTrailing) * unit
+        let remain = max(1 - stagger - lettersWidth, 0.01)
+        var widths: [CGFloat] = []
+        widths.reserveCapacity(specs.count)
+        if leadingSpecials > 0 {
+            let each = stagger / CGFloat(leadingSpecials)
+            for _ in 0..<leadingSpecials { widths.append(each) }
+        }
+        let rest = specs.dropFirst(leadingSpecials)
+        for (offset, spec) in rest.enumerated() {
+            let isLast = offset == rest.count - 1
+            if isLetter(spec) || (!isLast && !isLetter(spec) && trailingSpecials > 1) {
+                widths.append(unit)
+            } else {
+                widths.append(remain)
+            }
+        }
+        return (leadingSpecials == 0 ? stagger : 0, widths)
+    }
+
+    /// 字母键等宽：以全宽 / 10 为单元；错位随系统式 / 实体键盘方案
+    private func layoutUniformLetterRow(_ specs: [KeySpec], rowIndex: Int, in container: UIView) {
+        let plan = phoneRowPlan(specs: specs, rowIndex: rowIndex)
 
         var previous: UIView?
-        if sidePad > 0 {
+        if plan.leadingPad > 0 {
             let pad = UIView()
             pad.isUserInteractionEnabled = false
             pad.translatesAutoresizingMaskIntoConstraints = false
@@ -1157,28 +1242,18 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 pad.leadingAnchor.constraint(equalTo: container.leadingAnchor),
                 pad.topAnchor.constraint(equalTo: container.topAnchor),
                 pad.bottomAnchor.constraint(equalTo: container.bottomAnchor),
-                pad.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: sidePad)
+                pad.widthAnchor.constraint(equalTo: container.widthAnchor, multiplier: plan.leadingPad)
             ])
             previous = pad
         }
 
-        let letterCount = specs.filter {
+        let trailingPad = plan.leadingPad > 0 && specs.allSatisfy {
             if case .character = $0.action { return true }
             return false
-        }.count
-        let specialWidth: CGFloat = {
-            guard rowIndex == 2 else { return unit }
-            let remain = 1 - CGFloat(letterCount) * unit
-            let specials = specs.count - letterCount
-            return specials > 0 ? remain / CGFloat(specials) : unit
-        }()
+        }
 
         for (index, spec) in specs.enumerated() {
-            let isLetter: Bool = {
-                if case .character = spec.action { return true }
-                return false
-            }()
-            let widthMult = isLetter ? unit : specialWidth
+            let widthMult = plan.widths[index]
             let key = KeyCapView(spec: spec, faceInsets: KeyCapView.defaultFaceInsets)
             prepareKeyCell(key)
             // 键帽仅绘制；统一触摸面按整个外层 frame 路由事件
@@ -1202,8 +1277,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             NSLayoutConstraint.activate(constraints)
             previous = key
 
-            // 末键后补右侧 pad（第二行）；只贴边，宽度由左侧合计自然剩出
-            if index == specs.count - 1, sidePad > 0 {
+            // 没有右侧功能键时，余量贴在末键后面（第二排 A 行）
+            if index == specs.count - 1, trailingPad {
                 let pad = UIView()
                 pad.isUserInteractionEnabled = false
                 pad.translatesAutoresizingMaskIntoConstraints = false
@@ -1280,10 +1355,14 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             }
             switch keyView.spec.action {
             case .character:
-                // 有次要字符时等抬起，才能下滑选次要键
-                if keyView.spec.secondaryTitle != nil { break }
+                // 一律按下即上屏，保证连打/叠按按按下顺序进编码；次要字符等抬起再替换
                 self.handleTap(keyView.spec, fromTouchDown: true)
+                self.lastCommittedCharacterKey = ObjectIdentifier(keyView)
             case .delete, .deleteForward:
+                self.lastCommittedCharacterKey = nil
+                self.handleTap(keyView.spec, fromTouchDown: true)
+            case .selectCandidate:
+                self.lastCommittedCharacterKey = nil
                 self.handleTap(keyView.spec, fromTouchDown: true)
             default:
                 break
@@ -1294,14 +1373,15 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             self.popup.hide()
             switch keyView.spec.action {
             case .character:
-                if let secondary = keyView.spec.secondaryTitle, keyView.shouldCommitSecondary {
-                    // 下滑次要字符直出，避免数字进 Rime 被当成选词
+                if let secondary = keyView.spec.secondaryTitle, keyView.shouldCommitSecondary,
+                   self.lastCommittedCharacterKey == ObjectIdentifier(keyView) {
+                    // 按下已上屏主键；上划后删掉再出次要字符，且只改这一颗
+                    self.lastCommittedCharacterKey = nil
+                    self.delegate?.keyboardView(self, didTap: .delete)
                     self.delegate?.keyboardView(self, didTap: .literal(secondary))
-                } else if keyView.spec.secondaryTitle != nil {
-                    self.handleTap(keyView.spec, fromTouchDown: false)
                 }
-                // 无次要字符已在 touchDown 处理
-            case .delete, .deleteForward:
+                // 主键已在 touchDown 按按下顺序上屏
+            case .delete, .deleteForward, .selectCandidate:
                 // 已在 touchDown 处理
                 return
             case .nextInputMode:
@@ -1314,7 +1394,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 self.handleTap(keyView.spec, fromTouchDown: false)
             }
         }
-        // 长按 123 / .?123 进入拨号数字页
+        // 长按 / 上划 123 / .?123 进入拨号数字页
         if case .switchToNumbers = key.spec.action {
             key.onActionLongPress = { [weak self] _ in
                 guard let self else { return }
@@ -1378,6 +1458,19 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         }
     }
 
+    /// 黑莓式上划符：s$ p@ v? b! n, m。/.（中英切换句号）
+    private func letterFlickSecondary(for letter: String) -> String? {
+        switch letter.lowercased() {
+        case "s": return "$"
+        case "p": return "@"
+        case "v": return "?"
+        case "b": return "!"
+        case "n": return ","
+        case "m": return isEnglishMode ? "." : "。"
+        default: return nil
+        }
+    }
+
     private func letterLayout() -> [[KeySpec]] {
         // 中文：键面始终大写；点 shift 后粗体。英文：随 shift/caps 变换大小写
         let upperDisplay = isEnglishMode ? (isShifted || isCapsLocked) : true
@@ -1387,33 +1480,31 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 let raw = String(c)
                 let text = upperDisplay ? raw.uppercased() : raw.lowercased()
                 let payload = isEnglishMode ? text : raw.lowercased()
-                return KeySpec(title: text, action: .character(payload), titleWeight: letterWeight)
+                return KeySpec(
+                    title: text,
+                    action: .character(payload),
+                    titleWeight: letterWeight,
+                    secondaryTitle: letterFlickSecondary(for: raw)
+                )
             }
         }
         let shiftImage = (isShifted || isCapsLocked) ? "shift.fill" : "shift"
+        let physical = usesPhysicalPhoneStagger
         return [
             chars("qwertyuiop"),
             chars("asdfghjkl"),
             [KeySpec(
                 title: "⇧",
                 action: .shift,
-                widthFactor: 1.5,
+                widthFactor: physical ? 0.87 : 1.5,
                 isSpecial: true,
                 showsPopup: false,
                 systemImage: shiftImage,
                 showsCornerDot: isCapsLocked,
-                symbolPointSize: 17
+                symbolPointSize: physical ? 15 : 17
             )]
                 + chars("zxcvbnm")
-                + [KeySpec(
-                    title: "⌫",
-                    action: .delete,
-                    widthFactor: 1.5,
-                    isSpecial: true,
-                    showsPopup: false,
-                    systemImage: "delete.left",
-                    symbolPointSize: 22
-                )],
+                + (physical ? [phoneSelectSecondKey(), phoneDeleteKey()] : [phoneDeleteKey()]),
             phoneBottomRow(leadingSwitch: KeySpec(
                 title: "123",
                 action: .switchToNumbers,
@@ -1428,20 +1519,31 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         func chars(_ items: [String]) -> [KeySpec] {
             items.map { KeySpec(title: $0, action: .character($0)) }
         }
+        let switchKey = KeySpec(
+            title: "#+=",
+            action: .switchToSymbols,
+            widthFactor: usesPhysicalPhoneStagger ? 0.87 : 1.5,
+            isSpecial: true,
+            showsPopup: false
+        )
+        if usesPhysicalPhoneStagger {
+            return [
+                chars(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]),
+                chars(["-", "/", ":", ";", "(", ")", "$", "&", "@"]),
+                [switchKey] + chars([".", ",", "?", "!", "'", "\""]) + [phoneDeleteKey()],
+                phoneBottomRow(leadingSwitch: KeySpec(
+                    title: "ABC",
+                    action: .switchToLetters,
+                    widthFactor: 1.4,
+                    isSpecial: true,
+                    showsPopup: false
+                ))
+            ]
+        }
         return [
             chars(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]),
             chars(["-", "/", ":", ";", "(", ")", "$", "&", "@", "\""]),
-            [KeySpec(title: "#+=", action: .switchToSymbols, widthFactor: 1.5, isSpecial: true, showsPopup: false)]
-                + chars([".", ",", "?", "!", "'"])
-                + [KeySpec(
-                    title: "⌫",
-                    action: .delete,
-                    widthFactor: 1.5,
-                    isSpecial: true,
-                    showsPopup: false,
-                    systemImage: "delete.left",
-                    symbolPointSize: 22
-                )],
+            [switchKey] + chars([".", ",", "?", "!", "'"]) + [phoneDeleteKey()],
             phoneBottomRow(leadingSwitch: KeySpec(
                 title: "ABC",
                 action: .switchToLetters,
@@ -1456,20 +1558,31 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         func chars(_ items: [String]) -> [KeySpec] {
             items.map { KeySpec(title: $0, action: .character($0)) }
         }
+        let switchKey = KeySpec(
+            title: "123",
+            action: .switchToNumbers,
+            widthFactor: usesPhysicalPhoneStagger ? 0.87 : 1.5,
+            isSpecial: true,
+            showsPopup: false
+        )
+        if usesPhysicalPhoneStagger {
+            return [
+                chars(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]),
+                chars(["_", "\\", "|", "~", "<", ">", "€", "£", "¥"]),
+                [switchKey] + chars([".", ",", "?", "!", "'", "•"]) + [phoneDeleteKey()],
+                phoneBottomRow(leadingSwitch: KeySpec(
+                    title: "ABC",
+                    action: .switchToLetters,
+                    widthFactor: 1.4,
+                    isSpecial: true,
+                    showsPopup: false
+                ))
+            ]
+        }
         return [
             chars(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]),
             chars(["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"]),
-            [KeySpec(title: "123", action: .switchToNumbers, widthFactor: 1.5, isSpecial: true, showsPopup: false)]
-                + chars([".", ",", "?", "!", "'"])
-                + [KeySpec(
-                    title: "⌫",
-                    action: .delete,
-                    widthFactor: 1.5,
-                    isSpecial: true,
-                    showsPopup: false,
-                    systemImage: "delete.left",
-                    symbolPointSize: 22
-                )],
+            [switchKey] + chars([".", ",", "?", "!", "'"]) + [phoneDeleteKey()],
             phoneBottomRow(leadingSwitch: KeySpec(
                 title: "ABC",
                 action: .switchToLetters,
@@ -1478,6 +1591,50 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 showsPopup: false
             ))
         ]
+    }
+
+    private func phoneSelectSecondKey() -> KeySpec {
+        if isEnglishMode {
+            let symbol = englishExtraKeySymbol
+            return KeySpec(
+                title: symbol,
+                action: .character(symbol),
+                widthFactor: 1,
+                isSpecial: true,
+                showsPopup: false,
+                titleWeight: .medium
+            )
+        }
+        return KeySpec(
+            title: "2",
+            action: .selectCandidate(1),
+            widthFactor: 1,
+            isSpecial: true,
+            showsPopup: false,
+            titleWeight: .medium
+        )
+    }
+
+    /// 邮箱要 @，网址和其它英文环境用 .
+    private var englishExtraKeySymbol: String {
+        switch hostKeyboardType {
+        case .emailAddress:
+            return "@"
+        default:
+            return "."
+        }
+    }
+
+    private func phoneDeleteKey() -> KeySpec {
+        KeySpec(
+            title: "⌫",
+            action: .delete,
+            widthFactor: 1.5,
+            isSpecial: true,
+            showsPopup: false,
+            systemImage: "delete.left",
+            symbolPointSize: 22
+        )
     }
 
     // 手机拨号盘：最多 6 列，键宽 ≥ 行高；左下角固定输入切换
@@ -1494,13 +1651,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             systemImage: "delete.left",
             symbolPointSize: 22
         )
-        let ret = KeySpec(
-            title: returnTitle,
-            action: .returnKey,
-            widthFactor: 1,
-            isSpecial: true,
-            showsPopup: false
-        )
+        let ret = phoneReturnKey(widthFactor: 1)
         let toSymbols = KeySpec(
             title: "#+=",
             action: .switchToSymbols,
@@ -1547,14 +1698,14 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 nextInputModeKey(widthFactor: 1.0),
                 KeySpec(title: langTitle, action: .toggleLanguage, widthFactor: 1.0, isSpecial: true, showsPopup: false),
                 KeySpec(title: "", action: .space, widthFactor: 4.5, isSpecial: false, showsPopup: false),
-                KeySpec(title: returnTitle, action: .returnKey, widthFactor: 2.1, isSpecial: true, showsPopup: false)
+                phoneReturnKey()
             ]
         }
         return [
             leadingSwitch,
             KeySpec(title: langTitle, action: .toggleLanguage, widthFactor: 1.1, isSpecial: true, showsPopup: false),
             KeySpec(title: "", action: .space, widthFactor: 5.2, isSpecial: false, showsPopup: false),
-            KeySpec(title: returnTitle, action: .returnKey, widthFactor: 2.1, isSpecial: true, showsPopup: false)
+            phoneReturnKey()
         ]
     }
 
@@ -1585,7 +1736,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
                 action: .character(payload),
                 widthFactor: 1,
                 showsPopup: false,
-                titleWeight: letterWeight
+                titleWeight: letterWeight,
+                secondaryTitle: letterFlickSecondary(for: raw)
             )
         }
         func shiftKey() -> KeySpec {
@@ -1870,6 +2022,17 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         ]
     }
 
+    private func phoneReturnKey(widthFactor: CGFloat = 2.1) -> KeySpec {
+        KeySpec(
+            title: returnTitle,
+            action: .returnKey,
+            widthFactor: widthFactor,
+            isSpecial: true,
+            showsPopup: false,
+            fillStyle: returnFillStyle
+        )
+    }
+
     private func padReturnKey(widthFactor: CGFloat = 1.5) -> KeySpec {
         KeySpec(
             title: returnTitle,
@@ -1879,7 +2042,8 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
             showsPopup: false,
             systemImage: "return",
             symbolPointSize: 18,
-            titleAnchor: .bottomTrailing
+            titleAnchor: .bottomTrailing,
+            fillStyle: returnFillStyle
         )
     }
 
