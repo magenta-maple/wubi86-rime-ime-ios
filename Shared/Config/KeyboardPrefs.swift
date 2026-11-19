@@ -10,8 +10,11 @@ enum KeyboardPrefs {
     private static let hapticEnabledKey = "keyboard.haptic.enabled"
     /// 旧版 3 档（0 轻 / 1 中 / 2 强），仅用于迁移
     private static let hapticIntensityLegacyKey = "keyboard.haptic.intensity"
-    /// 新版 5 档 0...4
+    /// 震动力度档位（schema 2：6 档 0...5）
     private static let hapticIntensityLevelKey = "keyboard.haptic.intensity.level"
+    /// 档位 schema：1=五档，2=六档（插入「系统」）
+    private static let hapticIntensitySchemaKey = "keyboard.haptic.intensity.schema"
+    private static let hapticIntensitySchemaCurrent = 2
     private static let accentHexKey = "keyboard.accent.hex"
     private static let dismissSymbolPageKey = "keyboard.symbolPage.dismissAfterInput"
     private static let candidateRankStepKey = "keyboard.candidateRank.step"
@@ -34,8 +37,8 @@ enum KeyboardPrefs {
     /// iPhone 键面方案：系统式 / 实体错位 / 黑莓 Q10
     private static let phoneLayoutKey = "keyboard.phone.layout"
 
-    /// 震动力度最大档位（极轻…极重）
-    static let hapticIntensityMaxLevel = 4
+    /// 震动力度最大档位（极轻…极重，含系统）
+    static let hapticIntensityMaxLevel = 5
 
     /// 默认按键箭头色 #F95353
     static let defaultAccentHex = "F95353"
@@ -66,9 +69,10 @@ enum KeyboardPrefs {
         }
     }
 
-    /// 震动力度档位：0 极轻 / 1 轻 / 2 中 / 3 重 / 4 极重（默认轻）
+    /// 震动力度档位：0 极轻 / 1 系统 / 2 轻 / 3 中 / 4 重 / 5 极重（默认系统）
     static var hapticIntensityLevel: Int {
         get {
+            migrateHapticSchemaIfNeeded()
             if defaults.object(forKey: hapticIntensityLevelKey) != nil {
                 return min(hapticIntensityMaxLevel, max(0, defaults.integer(forKey: hapticIntensityLevelKey)))
             }
@@ -76,16 +80,29 @@ enum KeyboardPrefs {
             if defaults.object(forKey: hapticIntensityLegacyKey) != nil {
                 switch defaults.integer(forKey: hapticIntensityLegacyKey) {
                 case 0: return 0
-                case 2: return 4
-                default: return 2
+                case 2: return 5
+                default: return 3
                 }
             }
             return 1
         }
         set {
             defaults.set(min(hapticIntensityMaxLevel, max(0, newValue)), forKey: hapticIntensityLevelKey)
+            defaults.set(hapticIntensitySchemaCurrent, forKey: hapticIntensitySchemaKey)
             noteHapticPrefsChanged()
         }
+    }
+
+    // 五档 → 六档：在「轻」前插入「系统」，原 1…4 整体右移
+    private static func migrateHapticSchemaIfNeeded() {
+        let schema = defaults.integer(forKey: hapticIntensitySchemaKey)
+        guard schema < hapticIntensitySchemaCurrent else { return }
+        if defaults.object(forKey: hapticIntensityLevelKey) != nil {
+            let old = defaults.integer(forKey: hapticIntensityLevelKey)
+            let mapped = old >= 1 ? min(hapticIntensityMaxLevel, old + 1) : 0
+            defaults.set(mapped, forKey: hapticIntensityLevelKey)
+        }
+        defaults.set(hapticIntensitySchemaCurrent, forKey: hapticIntensitySchemaKey)
     }
 
     /// 设置页改震动后通知键盘扩展重新读缓存（跨进程）
@@ -106,10 +123,11 @@ enum KeyboardPrefs {
 
     static func intensity(for level: Int) -> Double {
         switch min(hapticIntensityMaxLevel, max(0, level)) {
-        case 0: return 0.28
-        case 1: return 0.45
-        case 3: return 0.88
-        case 4: return 1.0
+        case 0: return 0.22
+        case 1: return 0.52
+        case 2: return 0.40
+        case 4: return 0.88
+        case 5: return 1.0
         default: return 0.68
         }
     }
@@ -121,16 +139,61 @@ enum KeyboardPrefs {
     static func title(for level: Int) -> String {
         switch min(hapticIntensityMaxLevel, max(0, level)) {
         case 0: return "极轻"
-        case 1: return "轻"
-        case 3: return "重"
-        case 4: return "极重"
+        case 1: return "系统"
+        case 2: return "轻"
+        case 4: return "重"
+        case 5: return "极重"
         default: return "中"
         }
     }
 
+    /// 「系统」档：light 瞬态，贴近系统输入法按键震感
+    static var hapticUsesSystemStyle: Bool {
+        hapticIntensityLevel == 1
+    }
+
+    /// 极轻用 soft，比 medium 更绵
+    static var hapticUsesSoftStyle: Bool {
+        hapticIntensityLevel == 0
+    }
+
+    /// 「中」走 medium 系统预置瞬态（不带自定义 intensity）
+    static var hapticUsesMediumPreset: Bool {
+        hapticIntensityLevel == 3
+    }
+
     /// 高档位用 rigid 触感，手感更「实」
     static var hapticUsesRigidStyle: Bool {
-        hapticIntensityLevel >= 3
+        hapticIntensityLevel >= 4
+    }
+
+    /// 设置页拖动档位时即时预览，手感与键盘扩展 `InputFeedback.tap` 一致
+    private static let previewLight = UIImpactFeedbackGenerator(style: .light)
+    private static let previewMedium = UIImpactFeedbackGenerator(style: .medium)
+    private static let previewRigid = UIImpactFeedbackGenerator(style: .rigid)
+    private static let previewSoft = UIImpactFeedbackGenerator(style: .soft)
+
+    static func playHapticPreview(for level: Int) {
+        let clamped = min(hapticIntensityMaxLevel, max(0, level))
+        let intensity = CGFloat(intensity(for: clamped))
+        // 与键盘扩展一致：先震，再 prepare 下一档，避免首下发闷
+        switch clamped {
+        case 0:
+            previewSoft.impactOccurred(intensity: intensity)
+            previewSoft.prepare()
+        case 1:
+            previewLight.impactOccurred(intensity: intensity)
+            previewLight.prepare()
+        case 3:
+            previewMedium.impactOccurred()
+            previewMedium.prepare()
+        case 4, 5:
+            previewRigid.impactOccurred(intensity: intensity)
+            previewRigid.prepare()
+        default:
+            previewMedium.impactOccurred(intensity: intensity)
+            previewMedium.prepare()
+        }
     }
 
     /// iPhone 字母页键位：系统式、实体错位、黑莓 Q10。默认系统式。

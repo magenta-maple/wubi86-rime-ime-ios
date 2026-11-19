@@ -2,6 +2,7 @@ import UIKit
 
 /// 点击音 + 触感。力度缓存在内存里，按键热路径不再读 App Group。
 final class InputFeedback {
+    private var light = UIImpactFeedbackGenerator(style: .light)
     private var medium = UIImpactFeedbackGenerator(style: .medium)
     private var rigid = UIImpactFeedbackGenerator(style: .rigid)
     private var soft = UIImpactFeedbackGenerator(style: .soft)
@@ -39,12 +40,15 @@ final class InputFeedback {
         let level = KeyboardPrefs.hapticIntensityLevel
         cache.enabled = KeyboardPrefs.hapticEnabled
         cache.intensity = CGFloat(KeyboardPrefs.intensity(for: level))
-        cache.rigid = level >= 3
-        // 默认「中」走系统预置瞬态，自定义强度起振更软
-        cache.preset = level == 2
+        // 按档位选 generator：系统→light，极轻→soft，中→medium 预置，重/极重→rigid
+        cache.system = KeyboardPrefs.hapticUsesSystemStyle
+        cache.softOnly = KeyboardPrefs.hapticUsesSoftStyle
+        cache.preset = KeyboardPrefs.hapticUsesMediumPreset
+        cache.rigid = KeyboardPrefs.hapticUsesRigidStyle
     }
 
     private func prepareAll() {
+        light.prepare()
         medium.prepare()
         rigid.prepare()
         soft.prepare()
@@ -52,7 +56,14 @@ final class InputFeedback {
 
     func tap() {
         if cache.enabled {
-            if cache.preset {
+            if cache.system {
+                // 贴近系统输入法：短、轻的 light 瞬态
+                light.impactOccurred(intensity: cache.intensity)
+                light.prepare()
+            } else if cache.softOnly {
+                soft.impactOccurred(intensity: cache.intensity)
+                soft.prepare()
+            } else if cache.preset {
                 medium.impactOccurred()
                 medium.prepare()
             } else if cache.rigid {
@@ -125,7 +136,9 @@ final class InputFeedback {
 
 private struct HapticCache {
     var enabled = true
-    var intensity: CGFloat = 0.45
+    var intensity: CGFloat = 0.52
+    var system = false
+    var softOnly = false
     var rigid = false
     var preset = false
 }

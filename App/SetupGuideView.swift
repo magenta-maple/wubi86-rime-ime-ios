@@ -516,11 +516,15 @@ private struct LookAndFeelSettingsView: View {
                 .disabled(!hapticEnabled)
                 .onChange(of: hapticLevel) { value in
                     KeyboardPrefs.hapticIntensityLevel = value
+                    // 拖到哪一档就震一下对应力度，方便当场对比
+                    if hapticEnabled {
+                        KeyboardPrefs.playHapticPreview(for: value)
+                    }
                 }
             } header: {
                 Text("触感")
             } footer: {
-                Text("需开启「允许完全访问」后，键盘扩展才能读取颜色和震动。")
+                Text("「系统」档接近系统输入法按键震感。需开启「允许完全访问」后，键盘扩展才能读取颜色和震动。")
             }
 
             Section {
