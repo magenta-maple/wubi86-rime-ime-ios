@@ -39,6 +39,7 @@ final class InputFeedback {
     func reloadFromPrefs() {
         let level = KeyboardPrefs.hapticIntensityLevel
         cache.enabled = KeyboardPrefs.hapticEnabled
+        cache.soundEnabled = KeyboardPrefs.keySoundEnabled
         cache.intensity = CGFloat(KeyboardPrefs.intensity(for: level))
         // 按档位选 generator：系统→light，极轻→soft，中→medium 预置，重/极重→rigid
         cache.system = KeyboardPrefs.hapticUsesSystemStyle
@@ -54,7 +55,7 @@ final class InputFeedback {
         soft.prepare()
     }
 
-    func tap() {
+    func tap(sound: KeyClickSound = .standard) {
         if cache.enabled {
             if cache.system {
                 // 贴近系统输入法：短、轻的 light 瞬态
@@ -74,13 +75,17 @@ final class InputFeedback {
                 medium.prepare()
             }
         }
-        // 音频服务闲置后的冷启动可能阻塞首键，异步播放不挡住按键动作
-        DispatchQueue.main.async {
-            UIDevice.current.playInputClick()
+        // 声音在后台队列播放，不占主线程
+        if cache.soundEnabled {
+            sound.playAsync()
         }
     }
 
+    /// 长按连删每一拍
     func lightTap() {
+        if cache.soundEnabled {
+            KeyClickSound.delete.playAsync()
+        }
         guard cache.enabled else { return }
         soft.impactOccurred(intensity: max(0.3, cache.intensity * 0.55))
         soft.prepare()
@@ -136,6 +141,7 @@ final class InputFeedback {
 
 private struct HapticCache {
     var enabled = true
+    var soundEnabled = true
     var intensity: CGFloat = 0.52
     var system = false
     var softOnly = false

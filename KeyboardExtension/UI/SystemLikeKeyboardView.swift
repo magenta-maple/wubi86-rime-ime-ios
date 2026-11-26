@@ -2,7 +2,7 @@ import UIKit
 
 protocol SystemLikeKeyboardViewDelegate: AnyObject {
     /// 触摸刚落入键区时立即反馈，必须早于键值和词条处理
-    func keyboardViewDidTouchKey(_ view: SystemLikeKeyboardView)
+    func keyboardViewDidTouchKey(_ view: SystemLikeKeyboardView, action: KeyAction)
     func keyboardView(_ view: SystemLikeKeyboardView, didTap key: KeyAction)
     func keyboardViewDidBeginDeleteRepeat(_ view: SystemLikeKeyboardView)
     func keyboardViewDidEndDeleteRepeat(_ view: SystemLikeKeyboardView)
@@ -144,7 +144,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         return base + max(0, sameCodeHeightConstraint?.constant ?? 0)
     }
 
-    // 开启系统按键音（配合 UIDevice.playInputClick）
+    // 开启系统按键音
     var enableInputClicksWhenVisible: Bool { true }
 
     weak var delegate: SystemLikeKeyboardViewDelegate?
@@ -1422,7 +1422,7 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         key.onTouchDown = { [weak self] keyView in
             guard let self else { return }
             // 触点已落到键帽：先触感与按下态，再处理键值
-            self.delegate?.keyboardViewDidTouchKey(self)
+            self.delegate?.keyboardViewDidTouchKey(self, action: keyView.spec.action)
             // 字符键：键上方下三角指向被按键，替代字母气泡。HDR 按下高亮时键面已够醒目，不再画三角
             if keyView.spec.showsPopup,
                case .character = keyView.spec.action,

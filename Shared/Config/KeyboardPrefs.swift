@@ -1,4 +1,6 @@
+import AudioToolbox
 import Foundation
+import os
 import UIKit
 
 /// 键盘偏好（App Group 共享，设置页写、扩展读）
@@ -8,6 +10,8 @@ enum KeyboardPrefs {
     }
 
     private static let hapticEnabledKey = "keyboard.haptic.enabled"
+    /// 按键音（系统键盘点击音）
+    private static let keySoundEnabledKey = "keyboard.sound.enabled"
     /// 旧版 3 档（0 轻 / 1 中 / 2 强），仅用于迁移
     private static let hapticIntensityLegacyKey = "keyboard.haptic.intensity"
     /// 震动力度档位（schema 2：6 档 0...5）
@@ -67,6 +71,23 @@ enum KeyboardPrefs {
             defaults.set(newValue, forKey: hapticEnabledKey)
             noteHapticPrefsChanged()
         }
+    }
+
+    /// 是否播放按键音（默认开，与系统键盘一致；静音模式下由系统自动静音）
+    static var keySoundEnabled: Bool {
+        get {
+            if defaults.object(forKey: keySoundEnabledKey) == nil { return true }
+            return defaults.bool(forKey: keySoundEnabledKey)
+        }
+        set {
+            defaults.set(newValue, forKey: keySoundEnabledKey)
+            noteHapticPrefsChanged()
+        }
+    }
+
+    /// 设置页打开按键音时试听一下
+    static func playKeySoundPreview() {
+        KeyClickSound.standard.playAsync()
     }
 
     /// 震动力度档位：0 极轻 / 1 系统 / 2 轻 / 3 中 / 4 重 / 5 极重（默认系统）
@@ -427,6 +448,45 @@ enum KeyboardPrefs {
         if s.hasPrefix("#") { s.removeFirst() }
         guard s.count == 6, s.allSatisfy({ $0.isHexDigit }) else { return nil }
         return s
+    }
+}
+
+/// 系统键盘自带的三种点击音（与原生键盘同一套音效，受静音开关控制）
+enum KeyClickSound {
+    /// 字符键
+    case standard
+    /// 删除键
+    case delete
+    /// 空格、回车、切换页等功能键
+    case modifier
+
+    private var soundID: SystemSoundID {
+        switch self {
+        case .standard: return 1104
+        case .delete: return 1155
+        case .modifier: return 1156
+        }
+    }
+
+    // 独立串行队列播放：音频服务冷启动时的 IPC 不会卡住主线程按键处理
+    private static let queue = DispatchQueue(label: "cn.kylebing.wubi86rime.keySound", qos: .userInteractive)
+    // 排队未播的数量；连打时音频若一时跟不上，直接丢掉多余的，不让声音越拖越晚
+    private static let pending = OSAllocatedUnfairLock(initialState: 0)
+    private static let maxPending = 2
+
+    /// 异步播放，调用方立即返回
+    func playAsync() {
+        let accepted = Self.pending.withLock { count -> Bool in
+            guard count < Self.maxPending else { return false }
+            count += 1
+            return true
+        }
+        guard accepted else { return }
+        let id = soundID
+        Self.queue.async {
+            Self.pending.withLock { $0 -= 1 }
+            AudioServicesPlaySystemSound(id)
+        }
     }
 }
 

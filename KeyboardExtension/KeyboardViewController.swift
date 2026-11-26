@@ -607,9 +607,21 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 }
 
 extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
-    func keyboardViewDidTouchKey(_ view: SystemLikeKeyboardView) {
+    func keyboardViewDidTouchKey(_ view: SystemLikeKeyboardView, action: KeyAction) {
         // 触点落下即反馈，不等待换色、Rime 和候选词
-        feedback.tap()
+        feedback.tap(sound: Self.clickSound(for: action))
+    }
+
+    // 按键类型对应系统键盘的三种点击音
+    private static func clickSound(for action: KeyAction) -> KeyClickSound {
+        switch action {
+        case .character, .literal, .selectCandidate:
+            return .standard
+        case .delete, .deleteForward:
+            return .delete
+        default:
+            return .modifier
+        }
     }
 
     func keyboardView(_ view: SystemLikeKeyboardView, didTap key: KeyAction) {

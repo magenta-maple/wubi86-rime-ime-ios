@@ -447,6 +447,7 @@ private struct SliderTickDots: View {
 /// 按键颜色和震动放在同一页
 private struct LookAndFeelSettingsView: View {
     @State private var accentHex = KeyboardPrefs.accentColorHex
+    @State private var keySoundEnabled = KeyboardPrefs.keySoundEnabled
     @State private var hapticEnabled = KeyboardPrefs.hapticEnabled
     @State private var hapticLevel = KeyboardPrefs.hapticIntensityLevel
     @State private var pressHoldMillis = KeyboardPrefs.keyPressHoldMillis
@@ -481,6 +482,14 @@ private struct LookAndFeelSettingsView: View {
             }
 
             Section {
+                Toggle("按键音", isOn: $keySoundEnabled)
+                    .onChange(of: keySoundEnabled) { value in
+                        KeyboardPrefs.keySoundEnabled = value
+                        // 打开时试听一下系统按键音
+                        if value {
+                            KeyboardPrefs.playKeySoundPreview()
+                        }
+                    }
                 Toggle("按键震动", isOn: $hapticEnabled)
                     .onChange(of: hapticEnabled) { value in
                         KeyboardPrefs.hapticEnabled = value
@@ -524,7 +533,7 @@ private struct LookAndFeelSettingsView: View {
             } header: {
                 Text("触感")
             } footer: {
-                Text("「系统」档接近系统输入法按键震感。需开启「允许完全访问」后，键盘扩展才能读取颜色和震动。")
+                Text("按键音使用系统键盘自带音效，静音模式下不响。「系统」档接近系统输入法按键震感。需开启「允许完全访问」后，键盘扩展才能读取颜色、按键音和震动。")
             }
 
             Section {
@@ -645,6 +654,7 @@ private struct LookAndFeelSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             accentHex = KeyboardPrefs.accentColorHex
+            keySoundEnabled = KeyboardPrefs.keySoundEnabled
             hapticEnabled = KeyboardPrefs.hapticEnabled
             hapticLevel = KeyboardPrefs.hapticIntensityLevel
             pressHoldMillis = KeyboardPrefs.keyPressHoldMillis
