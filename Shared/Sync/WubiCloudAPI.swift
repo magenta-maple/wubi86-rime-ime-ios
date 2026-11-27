@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// 云端词库 API（对齐码表助手 portal-go JWT：Bearer + X-Access-Token 续签）
 enum WubiCloudAPI {
@@ -30,8 +31,8 @@ enum WubiCloudAPI {
         let dict_sync_max_chars: Int?
     }
 
-    private static let maxCharsCacheLock = NSLock()
-    private static var maxCharsCache: (value: Int, at: Date)?
+    // Swift 6：async 里不能用 NSLock.lock/unlock，改用 scoped withLock。
+    private static let maxCharsCache = OSAllocatedUnfairLock<(value: Int, at: Date)?>(initialState: nil)
     private static let maxCharsCacheTTL: TimeInterval = 300
 
     // 不用 URLSession.shared：磁盘 URLCache 的 SQLite 在挂起时会触发 0xdead10cc。
@@ -46,13 +47,10 @@ enum WubiCloudAPI {
 
     /// 公开配置中的同步字符上限；失败回退本地默认。短时缓存避免连续 push 重复请求。
     static func fetchDictSyncMaxChars(baseURL: String = WubiCloudConfig.baseURL) async -> Int {
-        maxCharsCacheLock.lock()
-        if let cached = maxCharsCache, Date().timeIntervalSince(cached.at) < maxCharsCacheTTL {
-            let value = cached.value
-            maxCharsCacheLock.unlock()
-            return value
+        if let cached = maxCharsCache.withLock({ $0 }),
+           Date().timeIntervalSince(cached.at) < maxCharsCacheTTL {
+            return cached.value
         }
-        maxCharsCacheLock.unlock()
 
         let fallback = WubiCloudConfig.syncMaxContentLength
         do {
@@ -64,9 +62,7 @@ enum WubiCloudAPI {
             let envelope = try JSONDecoder().decode(Envelope<PublicSystemConfig>.self, from: data)
             let value = envelope.data?.dict_sync_max_chars ?? 0
             let maxChars = value > 0 ? value : fallback
-            maxCharsCacheLock.lock()
-            maxCharsCache = (maxChars, Date())
-            maxCharsCacheLock.unlock()
+            maxCharsCache.withLock { $0 = (maxChars, Date()) }
             return maxChars
         } catch {
             return fallback

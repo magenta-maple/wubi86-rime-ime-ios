@@ -1561,14 +1561,34 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         }
     }
 
-    /// 黑莓式上划符：s$ p@ v? b! n, m。/.（中英切换句号）
+    /// 字母上划快捷：顶排数字，其余常用符号（中英标点随模式）
     private func letterFlickSecondary(for letter: String) -> String? {
         switch letter.lowercased() {
-        case "s": return "$"
-        case "p": return "@"
-        case "v": return "?"
-        case "b": return "!"
-        case "n": return ","
+        case "q": return "1"
+        case "w": return "2"
+        case "e": return "3"
+        case "r": return "4"
+        case "t": return "5"
+        case "y": return "6"
+        case "u": return "7"
+        case "i": return "8"
+        case "o": return "9"
+        case "p": return "0"
+        case "a": return "@"
+        case "s": return "#"
+        case "d": return "$"
+        case "f": return "%"
+        case "g": return "&"
+        case "h": return "*"
+        case "j": return "("
+        case "k": return ")"
+        case "l": return isEnglishMode ? "/" : "、"
+        case "z": return isEnglishMode ? "-" : "—"
+        case "x": return isEnglishMode ? "_" : "……"
+        case "c": return isEnglishMode ? ":" : "："
+        case "v": return isEnglishMode ? "?" : "？"
+        case "b": return isEnglishMode ? "!" : "！"
+        case "n": return isEnglishMode ? "," : "，"
         case "m": return isEnglishMode ? "." : "。"
         default: return nil
         }
