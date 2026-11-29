@@ -773,13 +773,11 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         !usesPadKeyLayoutNow && KeyboardPrefs.phoneLayout == .blackberryQ10
     }
 
-    /// 系统式只铺字母页前三行；实体错位、Q10 时数字/符号页同样等宽
+    /// 字母 / 数字 / 符号页共用同一套错位（随系统式、实体错位、Q10）
     private var usesPhoneUniformRows: Bool {
         switch page {
-        case .letters:
+        case .letters, .numbers, .symbols:
             return true
-        case .numbers, .symbols:
-            return usesPhysicalPhoneStagger || usesQ10PhoneLayout
         default:
             return false
         }
@@ -1770,31 +1768,35 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         func chars(_ items: [String]) -> [KeySpec] {
             items.map { KeySpec(title: $0, action: .character($0)) }
         }
+        // 键数与错位对齐字母页：10 / 9 / Shift位+7+回删；实体错位多一颗对齐「2」键位
+        let physical = usesPhysicalPhoneStagger
         let switchKey = KeySpec(
             title: "#+=",
             action: .switchToSymbols,
-            widthFactor: usesPhysicalPhoneStagger ? 0.87 : 1.5,
+            widthFactor: physical ? 0.87 : 1.5,
             isSpecial: true,
             showsPopup: false
         )
-        if usesPhysicalPhoneStagger {
-            return [
-                chars(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]),
-                chars(["-", "/", ":", ";", "(", ")", "$", "&", "@"]),
-                [switchKey] + chars([".", ",", "?", "!", "'", "\""]) + [phoneDeleteKey()],
-                phoneBottomRow(leadingSwitch: KeySpec(
-                    title: "ABC",
-                    action: .switchToLetters,
-                    widthFactor: 1.4,
-                    isSpecial: true,
-                    showsPopup: false
-                ))
-            ]
+        // 顶排保留数字；下方放字母上划没有的常用符号。「.」「:」留本页方便连输。
+        let row2: [String]
+        let row3: [String]
+        let row3Extra: String
+        if isEnglishMode {
+            // 第二排末与回删左侧对调，成对符号同排
+            row2 = ["[", "]", "{", "}", "<", ">", "=", "+", ":"]
+            row3 = ["\\", "|", ";", "\"", "'", "~", "."]
+            row3Extra = "^"
+        } else {
+            // 『 从第二排末移到第三排与 』 成对；原位放回删左侧的 :
+            row2 = ["【", "】", "《", "》", "（", "）", "「", "」", ":"]
+            row3 = ["『", "』", "“", "”", "；", "·", "."]
+            row3Extra = "‘"
         }
         return [
             chars(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"]),
-            chars(["-", "/", ":", ";", "(", ")", "$", "&", "@", "\""]),
-            [switchKey] + chars([".", ",", "?", "!", "'"]) + [phoneDeleteKey()],
+            chars(row2),
+            [switchKey] + chars(row3)
+                + (physical ? chars([row3Extra]) + [phoneDeleteKey()] : [phoneDeleteKey()]),
             phoneBottomRow(leadingSwitch: KeySpec(
                 title: "ABC",
                 action: .switchToLetters,
@@ -1809,31 +1811,24 @@ final class SystemLikeKeyboardView: UIView, UIInputViewAudioFeedback {
         func chars(_ items: [String]) -> [KeySpec] {
             items.map { KeySpec(title: $0, action: .character($0)) }
         }
+        // 键数与错位对齐字母页：10 / 9 / Shift位+7+回删；实体错位多一颗对齐「2」键位
+        let physical = usesPhysicalPhoneStagger
         let switchKey = KeySpec(
             title: "123",
             action: .switchToNumbers,
-            widthFactor: usesPhysicalPhoneStagger ? 0.87 : 1.5,
+            widthFactor: physical ? 0.87 : 1.5,
             isSpecial: true,
             showsPopup: false
         )
-        if usesPhysicalPhoneStagger {
-            return [
-                chars(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]),
-                chars(["_", "\\", "|", "~", "<", ">", "€", "£", "¥"]),
-                [switchKey] + chars([".", ",", "?", "!", "'", "•"]) + [phoneDeleteKey()],
-                phoneBottomRow(leadingSwitch: KeySpec(
-                    title: "ABC",
-                    action: .switchToLetters,
-                    widthFactor: 1.4,
-                    isSpecial: true,
-                    showsPopup: false
-                ))
-            ]
-        }
+        // 只放字母上划与数字页没有的符号
+        let row1 = ["€", "£", "¥", "¢", "℃", "°", "©", "®", "™", "§"]
+        let row2 = ["¶", "※", "☆", "★", "←", "→", "↑", "↓", "〈"]
+        let row3 = ["〉", "×", "÷", "√", "∞", "±", "≠"]
         return [
-            chars(["[", "]", "{", "}", "#", "%", "^", "*", "+", "="]),
-            chars(["_", "\\", "|", "~", "<", ">", "€", "£", "¥", "•"]),
-            [switchKey] + chars([".", ",", "?", "!", "'"]) + [phoneDeleteKey()],
+            chars(row1),
+            chars(row2),
+            [switchKey] + chars(row3)
+                + (physical ? chars(["≤"]) + [phoneDeleteKey()] : [phoneDeleteKey()]),
             phoneBottomRow(leadingSwitch: KeySpec(
                 title: "ABC",
                 action: .switchToLetters,

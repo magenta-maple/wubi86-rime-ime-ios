@@ -874,11 +874,12 @@ extension KeyboardViewController: SystemLikeKeyboardViewDelegate {
         case .selectCandidate(let index):
             handleSelectCandidateKey(index, flags: flags)
         case .toggleLanguage:
-            if engine.isReady, engine.snapshot()?.isComposing == true {
-                abandonComposition()
+            // 切英文时把未完成的编码上屏，而不是丢掉
+            if engine.isReady, engine.snapshot()?.isComposing == true || !unmatchedOverflow.isEmpty {
+                commitRawOnQueue()
+            } else {
+                publishCandidates()
             }
-            unmatchedOverflow = ""
-            publishCandidates()
         case .tab:
             if flags.command {
                 _ = sendCommandModifiedKey(0xff09, flags: flags)
