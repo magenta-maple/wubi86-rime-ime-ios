@@ -19,6 +19,11 @@ struct CloudSyncSettingsView: View {
     @State private var baseURL = WubiCloudConfig.baseURL
     @State private var email = WubiCloudConfig.userInfo?.email ?? ""
     @State private var password = ""
+    // 登录时是否申请长期会话，默认开启
+    @State private var longLived = true
+    @State private var sessions: [WubiCloudAPI.DeviceSession] = []
+    @State private var sessionsLoading = false
+    @State private var sessionPendingRevoke: WubiCloudAPI.DeviceSession?
     @State private var isBusy = false
     @State private var inlineStatus: String?
     @State private var inlineStatusIsError = false
@@ -80,9 +85,11 @@ struct CloudSyncSettingsView: View {
                         account = nil
                         password = ""
                         avatarURL = ""
+                        sessions = []
                         setInlineStatus("已退出登录", scope: .account, isError: false, autoClearAfter: 5)
                     }
                 }
+                sessionsSection
             } else {
                 Section {
                     TextField("邮箱", text: $email)
@@ -92,6 +99,10 @@ struct CloudSyncSettingsView: View {
                         .textContentType(.username)
                     SecureField("密码", text: $password)
                         .textContentType(.password)
+                    Toggle("长期保持登录", isOn: $longLived)
+                    Text("开启后此设备保持登录，可在登录后的「登录设备」里退出。关闭后登录会在一段时间后失效。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                     HStack(alignment: .center, spacing: 12) {
                         Button {
                             Task { await login() }
@@ -181,13 +192,85 @@ struct CloudSyncSettingsView: View {
                 Text("账号和全部线上数据会被永久删除，无法恢复；本机词库仍保留在本地。\n请输入账号邮箱 \(mail) 以确认。")
             }
         }
+        .alert(
+            "退出该设备",
+            isPresented: Binding(
+                get: { sessionPendingRevoke != nil },
+                set: { if !$0 { sessionPendingRevoke = nil } }
+            ),
+            presenting: sessionPendingRevoke
+        ) { item in
+            Button("取消", role: .cancel) {}
+            Button("退出", role: .destructive) {
+                Task { await revokeSession(item) }
+            }
+        } message: { item in
+            Text(item.current == true
+                 ? "这是当前设备，退出后需要重新登录。"
+                 : "「\(sessionTitle(item))」上的登录会立即失效。")
+        }
         .onAppear {
             reloadAccount()
-            Task { await reloadAvatar() }
+            Task {
+                await reloadAvatar()
+                await loadSessions()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .wubiCloudAccountDidChange)) { _ in
             account = WubiCloudConfig.userInfo
             avatarURL = account?.avatar ?? ""
+            if account?.isLoggedIn != true {
+                sessions = []
+            }
+            Task { await loadSessions() }
+        }
+    }
+
+    // 已登录时列出仍有效的登录设备，可逐个退出
+    @ViewBuilder
+    private var sessionsSection: some View {
+        Section {
+            if sessionsLoading && sessions.isEmpty {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在读取…")
+                }
+                .foregroundStyle(.secondary)
+            } else if sessions.isEmpty {
+                Text("暂无登录设备")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(sessions) { item in
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(sessionTitle(item))
+                                .font(.body.weight(.semibold))
+                                .lineLimit(2)
+                            Spacer(minLength: 8)
+                            if item.current == true {
+                                sessionChip("本机")
+                            }
+                            if item.long_lived == true {
+                                sessionChip("长期")
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 3) {
+                            ForEach(Array(sessionMetaRows(item).enumerated()), id: \.offset) { _, row in
+                                sessionMetaRowView(row)
+                            }
+                        }
+                        Button(item.current == true ? "退出本机" : "退出此设备", role: .destructive) {
+                            sessionPendingRevoke = item
+                        }
+                        .disabled(isBusy)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        } header: {
+            Text("登录设备")
+        } footer: {
+            Text("可退出仍在登录的设备。退出当前设备会同时退出本机。")
         }
     }
 
@@ -262,6 +345,7 @@ struct CloudSyncSettingsView: View {
             account = nil
             password = ""
             avatarURL = ""
+            sessions = []
             setInlineStatus(message, scope: .account, isError: false)
         } catch {
             setInlineStatus(error.localizedDescription, scope: .account, isError: true)
@@ -279,7 +363,12 @@ struct CloudSyncSettingsView: View {
         inlineStatus = nil
         defer { isBusy = false }
         do {
-            let info = try await WubiCloudAPI.login(email: mail, password: password, baseURL: baseURL)
+            let info = try await WubiCloudAPI.login(
+                email: mail,
+                password: password,
+                longLived: longLived,
+                baseURL: baseURL
+            )
             account = info
             password = ""
             avatarURL = info.avatar
@@ -290,6 +379,175 @@ struct CloudSyncSettingsView: View {
             UserDictAutoSync.syncSoon()
         } catch {
             setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+        }
+    }
+
+    // 读取登录设备。未登录时清空列表。
+    private func loadSessions() async {
+        guard account?.isLoggedIn == true else {
+            sessions = []
+            sessionsLoading = false
+            return
+        }
+        sessionsLoading = true
+        defer { sessionsLoading = false }
+        do {
+            let list = try await WubiCloudAPI.listSessions()
+            guard account?.isLoggedIn == true else { return }
+            sessions = list.sorted { ($0.current == true ? 0 : 1) < ($1.current == true ? 0 : 1) }
+        } catch {
+            guard account?.isLoggedIn == true else { return }
+            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+        }
+    }
+
+    // 退出一台设备。当前设备退出后同时清掉本机登录态。
+    private func revokeSession(_ item: WubiCloudAPI.DeviceSession) async {
+        isBusy = true
+        defer { isBusy = false }
+        setInlineStatus("正在退出该设备…", scope: .account, isError: false)
+        do {
+            let message = try await WubiCloudAPI.revokeSession(id: item.id)
+            if item.current == true {
+                WubiCloudConfig.logout()
+                account = nil
+                password = ""
+                avatarURL = ""
+                sessions = []
+                setInlineStatus(message, scope: .account, isError: false)
+            } else {
+                sessions.removeAll { $0.id == item.id }
+                setInlineStatus(message, scope: .account, isError: false, autoClearAfter: 5)
+                await loadSessions()
+            }
+        } catch {
+            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+        }
+    }
+
+    private func sessionTitle(_ item: WubiCloudAPI.DeviceSession) -> String {
+        let name = item.device_name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !name.isEmpty { return name }
+        let client = item.client?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !client.isEmpty { return clientLabel(client) }
+        return "未知设备"
+    }
+
+    private enum SessionMetaRow {
+        case text(String)
+        case time(label: String, absolute: String, relative: String?)
+    }
+
+    private func sessionMetaRows(_ item: WubiCloudAPI.DeviceSession) -> [SessionMetaRow] {
+        var rows: [SessionMetaRow] = []
+        var platform: [String] = []
+        if let client = item.client?.trimmingCharacters(in: .whitespacesAndNewlines), !client.isEmpty {
+            let labeled = clientLabel(client)
+            if labeled != sessionTitle(item) {
+                platform.append(labeled)
+            }
+        }
+        if let ip = item.ip?.trimmingCharacters(in: .whitespacesAndNewlines), !ip.isEmpty {
+            platform.append(ip)
+        }
+        if !platform.isEmpty {
+            rows.append(.text(platform.joined(separator: " · ")))
+        }
+        if let created = formatSessionTime(item.created_at) {
+            rows.append(.time(label: "登录", absolute: created, relative: formatSessionRelative(item.created_at)))
+        }
+        if let used = formatSessionTime(item.last_used_at) {
+            rows.append(.time(label: "最近使用", absolute: used, relative: formatSessionRelative(item.last_used_at)))
+        }
+        if item.long_lived != true {
+            if let exp = formatSessionTime(item.expires_at) {
+                rows.append(.time(label: "到期", absolute: exp, relative: nil))
+            } else {
+                rows.append(.text("会过期"))
+            }
+        }
+        return rows
+    }
+
+    @ViewBuilder
+    private func sessionMetaRowView(_ row: SessionMetaRow) -> some View {
+        switch row {
+        case .text(let text):
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        case .time(let label, let absolute, let relative):
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(label)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 56, alignment: .leading)
+                Text(absolute)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                if let relative, !relative.isEmpty {
+                    Text(relative)
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+    }
+
+    private func sessionChip(_ text: String) -> some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color.secondary.opacity(0.12), in: Capsule())
+    }
+
+    private func formatSessionTime(_ raw: String?) -> String? {
+        let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty else { return nil }
+        if text.count >= 19,
+           text[text.index(text.startIndex, offsetBy: 4)] == "-",
+           text[text.index(text.startIndex, offsetBy: 10)] == " " {
+            return String(text.prefix(16))
+        }
+        return text
+    }
+
+    private func formatSessionRelative(_ raw: String?) -> String? {
+        let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !text.isEmpty else { return nil }
+        guard let date = parseSessionDate(text) else { return text }
+        let sec = max(0, Int(Date().timeIntervalSince(date)))
+        switch sec {
+        case ..<60: return "刚刚"
+        case ..<3600: return "\(sec / 60) 分钟前"
+        case ..<86_400: return "\(sec / 3600) 小时前"
+        default: return "\(sec / 86_400) 天前"
+        }
+    }
+
+    private func parseSessionDate(_ text: String) -> Date? {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        for format in ["yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm"] {
+            formatter.dateFormat = format
+            if let date = formatter.date(from: text) { return date }
+        }
+        return ISO8601DateFormatter().date(from: text)
+    }
+
+    private func clientLabel(_ client: String) -> String {
+        switch client {
+        case "wubi86-ios": return "iOS 输入法"
+        case "wubi86-macos": return "macOS 输入法"
+        case "wubi86-windows": return "Windows 输入法"
+        case "wubi86-android": return "Android 输入法"
+        case "wubi-dict-editor": return "码表助手"
+        case "ios-wubi-manager": return "注册管理"
+        default: return client
         }
     }
 
