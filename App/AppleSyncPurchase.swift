@@ -43,6 +43,13 @@ enum AppleSyncPurchase {
         (try? await loadProduct())?.displayPrice ?? ""
     }
 
+    // 当前 Apple 账号是否已拥有这笔买断（含本地 StoreKit / 沙盒已购）。
+    static func hasEntitlement() async -> Bool {
+        guard let result = await Transaction.latest(for: productID) else { return false }
+        guard let transaction = try? checkVerified(result) else { return false }
+        return transaction.revocationDate == nil && transaction.productID == productID
+    }
+
     // 发起买断。返回 Apple 签名的交易，供服务端验单后开通账号。
     static func purchase() async throws -> Proof {
         let product = try await loadProduct()

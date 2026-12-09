@@ -25,6 +25,8 @@ struct CloudSyncSettingsView: View {
     @State private var regPassword = ""
     @State private var regPassword2 = ""
     @State private var productPrice = ""
+    // 当前设备上这笔买断是否已购（按钮括号显示「已购买」）
+    @State private var hasPurchased = false
     @State private var purchasing = false
     @State private var restoring = false
     // 登录时是否申请长期会话，默认开启
@@ -175,7 +177,7 @@ struct CloudSyncSettingsView: View {
                     Text("注册云同步账号")
                 } footer: {
                     // 注释信息一条一行，方便扫读
-                    Text("输入法免费，这里的购买只开通云同步账号，由 Apple 收款，买断一次即可。\n开通后请查收验证邮件，再在上方登录。\n已经购买过可点恢复购买。\n此账号还可用于登录其它平台的输入法进行同步。")
+                    Text("输入法免费，这里的购买只开通云同步账号，由 Apple 收款，买断一次即可。\n一笔购买只能用于注册一个账号，绑定后不可再换绑其它邮箱。\n开通后请查收验证邮件，再在上方登录。\n已经购买过可点恢复购买。\n此账号还可用于登录其它平台的输入法进行同步。")
                 }
             }
 
@@ -248,9 +250,7 @@ struct CloudSyncSettingsView: View {
             Task {
                 await reloadAvatar()
                 await loadSessions()
-                if productPrice.isEmpty {
-                    productPrice = await AppleSyncPurchase.displayPrice()
-                }
+                await refreshPurchaseStatus()
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .wubiCloudAccountDidChange)) { _ in
@@ -390,7 +390,21 @@ struct CloudSyncSettingsView: View {
     }
 
     private var purchaseButtonTitle: String {
-        productPrice.isEmpty ? "购买并注册" : "购买并注册（\(productPrice)）"
+        if hasPurchased {
+            return "购买并注册（已购买）"
+        }
+        return productPrice.isEmpty ? "购买并注册" : "购买并注册（\(productPrice)）"
+    }
+
+    // 刷新价格与是否已购，供按钮括号展示。
+    private func refreshPurchaseStatus() async {
+        async let price = AppleSyncPurchase.displayPrice()
+        async let owned = AppleSyncPurchase.hasEntitlement()
+        let (nextPrice, nextOwned) = await (price, owned)
+        if productPrice.isEmpty, !nextPrice.isEmpty {
+            productPrice = nextPrice
+        }
+        hasPurchased = nextOwned
     }
 
     // 先向 Apple 买断，再用签名交易向门户开通账号。
@@ -406,12 +420,15 @@ struct CloudSyncSettingsView: View {
         setInlineStatus("正在向 Apple 购买…", scope: .account, isError: false)
         do {
             let proof = try await AppleSyncPurchase.purchase()
+            hasPurchased = true
             try await openAccount(with: proof, form: form)
         } catch let error as AppleSyncPurchase.PurchaseError {
             let cancelled = error == .cancelled
             setInlineStatus(error.localizedDescription, scope: .account, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
+            await refreshPurchaseStatus()
         } catch {
             setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+            await refreshPurchaseStatus()
         }
     }
 
@@ -427,6 +444,7 @@ struct CloudSyncSettingsView: View {
         setInlineStatus("正在向 Apple 恢复购买…", scope: .account, isError: false)
         do {
             let proof = try await AppleSyncPurchase.restore()
+            hasPurchased = true
             let status = try await WubiCloudAPI.restoreApplePurchase(signedTransaction: proof.jws, baseURL: baseURL)
             if status.bound {
                 await proof.finish()
@@ -440,13 +458,16 @@ struct CloudSyncSettingsView: View {
             }
             try await openAccount(with: proof, form: form)
         } catch let bound as WubiCloudAPI.AppleIAPBoundError {
+            hasPurchased = true
             if !bound.email.isEmpty { email = bound.email }
             setInlineStatus(bound.localizedDescription, scope: .account, isError: true)
         } catch let error as AppleSyncPurchase.PurchaseError {
             let cancelled = error == .cancelled
             setInlineStatus(error.localizedDescription, scope: .account, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
+            await refreshPurchaseStatus()
         } catch {
             setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+            await refreshPurchaseStatus()
         }
     }
 
