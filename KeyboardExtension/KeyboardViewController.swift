@@ -104,10 +104,17 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     private var unmatchedOverflow = ""
     /// 上次按宿主 keyboardType 同步过的类型，避免输入过程中反复把用户手动切回的中文打回去
     private var lastSyncedKeyboardType: UIKeyboardType?
+    /// 出现世代：收起/切走键盘后作废已排队的 async，避免读失效的 textDocumentProxy 崩扩展
+    private var appearEpoch = 0
 
     // 键盘左右边缘是按键区域，优先交给键盘处理，避免系统边缘手势延迟回删等按键
     override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
         [.left, .right]
+    }
+
+    /// 输入连接还在时才碰 proxy；连接断开后再读 needsInputModeSwitchKey 会 SIGSEGV
+    private var isInputConnectionLive: Bool {
+        isViewLoaded && view.window != nil && parent != nil
     }
 
     override func viewDidLoad() {
@@ -126,6 +133,8 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
+        appearEpoch += 1
+        let epoch = appearEpoch
         setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
         syncReturnKey()
         keyboardView.applyTraitCollection(traitCollection)
@@ -147,14 +156,17 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
         syncEnglishModeForHostField()
         // 切换输入法后系统会重布高度，下一帧再校准固定高度
         DispatchQueue.main.async { [weak self] in
-            self?.syncNeedsInputModeSwitchKey()
-            self?.syncKeyboardHeight()
-            self?.syncEnglishModeForHostField()
+            guard let self, self.appearEpoch == epoch, self.isInputConnectionLive else { return }
+            self.syncNeedsInputModeSwitchKey()
+            self.syncKeyboardHeight()
+            self.syncEnglishModeForHostField()
         }
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        // 作废 will/didAppear 里排队的下一帧，防止断开连接后仍读 proxy
+        appearEpoch += 1
         lastSyncedKeyboardType = nil
         feedback.stopKeepingWarm()
         // 键盘进程同样不能把 flock 带到挂起。
@@ -167,17 +179,20 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        let epoch = appearEpoch
         syncNeedsInputModeSwitchKey()
         applyImmediateEdgeTouchDelivery()
         // 系统可能在键盘完成转场后重新安装边缘手势，下一帧再处理一次
         DispatchQueue.main.async { [weak self] in
-            self?.applyImmediateEdgeTouchDelivery()
-            self?.syncNeedsInputModeSwitchKey()
+            guard let self, self.appearEpoch == epoch, self.isInputConnectionLive else { return }
+            self.applyImmediateEdgeTouchDelivery()
+            self.syncNeedsInputModeSwitchKey()
         }
     }
 
     /// 按系统 needsInputModeSwitchKey 决定键面是否显示地球键
     private func syncNeedsInputModeSwitchKey() {
+        guard isInputConnectionLive else { return }
         keyboardView.setNeedsInputModeSwitchKey(needsInputModeSwitchKey)
     }
 
@@ -207,6 +222,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
 
     /// 邮箱、网址、ASCII 框自动英文直出；其它框回到五笔。同一框内用户手动切中文后不再强制。
     private func syncEnglishModeForHostField() {
+        guard isInputConnectionLive else { return }
         let type = textDocumentProxy.keyboardType ?? .default
         if lastSyncedKeyboardType != type {
             lastSyncedKeyboardType = type
@@ -234,6 +250,7 @@ final class KeyboardViewController: UIInputViewController, UIInputViewAudioFeedb
     }
 
     private func syncReturnKey() {
+        guard isInputConnectionLive else { return }
         let presentation = textProxy.returnKeyPresentation(hasComposition: !lastPreedit.isEmpty)
         keyboardView.updateReturnKey(title: presentation.title, fillStyle: presentation.fillStyle)
     }
