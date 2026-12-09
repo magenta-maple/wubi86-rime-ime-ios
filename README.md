@@ -33,7 +33,7 @@ https://kylebing.cn/wubi/portal/
 ```
 
 `https://kylebing.cn/wubi/` 是说明站，接口统一在 `/wubi/portal/` 下，旧地址不再兼容。
-注册在浏览器完成：邀请码注册 `https://kylebing.cn/wubi/manager/#/register`，或先提交申请 `/#/register-apply`。验证邮箱后，在 App「同步账号」登录。
+iOS 在 App「同步账号」里通过 Apple 内购买断开通云同步账号，验证邮箱后登录。其他平台仍在浏览器注册：邀请码注册 `https://kylebing.cn/wubi/manager/#/register`，或先提交申请 `/#/register-apply`。
 
 ## 支持页与隐私页
 

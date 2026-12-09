@@ -1,3 +1,6 @@
+## v1.1.5 build 23 `2026-12-09`
+- 「同步账号」改为 App 内买断开通云同步账号（商品 `cn.kylebing.wubi86.sync.registration`）：购买后向门户验单建号，并提供恢复购买。已去掉跳到浏览器注册或申请付款的入口
+
 ## v1.1.5 build 22 `2026-12-09`
 - 修复键盘扩展在收起/切换后异步读取失效 `textDocumentProxy` 导致 SIGSEGV，系统回退到系统键盘、需来回切换才能恢复的问题（iPhone / iPad）
 

@@ -19,6 +19,14 @@ struct CloudSyncSettingsView: View {
     @State private var baseURL = WubiCloudConfig.baseURL
     @State private var email = WubiCloudConfig.userInfo?.email ?? ""
     @State private var password = ""
+    // 内购注册与登录分开填，避免购买过程清掉正在输入的登录密码
+    @State private var regNickname = ""
+    @State private var regEmail = ""
+    @State private var regPassword = ""
+    @State private var regPassword2 = ""
+    @State private var productPrice = ""
+    @State private var purchasing = false
+    @State private var restoring = false
     // 登录时是否申请长期会话，默认开启
     @State private var longLived = true
     @State private var sessions: [WubiCloudAPI.DeviceSession] = []
@@ -103,45 +111,71 @@ struct CloudSyncSettingsView: View {
                     Text("开启后此设备保持登录，可在登录后的「登录设备」里退出。关闭后登录会在一段时间后失效。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    HStack(alignment: .center, spacing: 12) {
-                        Button {
-                            Task { await login() }
-                        } label: {
-                            if isBusy {
-                                HStack {
-                                    ProgressView()
-                                    Text("登录中…")
-                                }
-                            } else {
-                                Text("登录")
+                    Button {
+                        Task { await login() }
+                    } label: {
+                        if isBusy && !purchasing && !restoring {
+                            HStack {
+                                ProgressView()
+                                Text("登录中…")
                             }
+                        } else {
+                            Text("登录")
                         }
-                        .disabled(isBusy)
-                        inlineStatusLabel(scope: .account)
                     }
+                    .disabled(isBusy)
                 } header: {
                     Text("登录")
                 } footer: {
-                    Text("账号需在浏览器中使用邀请码注册；注册并验证邮箱后，在此登录。")
+                    Text("已有账号在此登录。新的云同步账号请在下方通过 App 内购买开通。")
                 }
             }
 
             if account?.isLoggedIn != true {
                 Section {
-                    if let url = WubiCloudConfig.registerURL {
-                        Link(destination: url) {
-                            Label("在浏览器中使用邀请码注册", systemImage: "safari")
+                    inlineStatusLabel(scope: .account)
+                    TextField("昵称", text: $regNickname)
+                        .textContentType(.nickname)
+                    TextField("邮箱", text: $regEmail)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.emailAddress)
+                        .textContentType(.emailAddress)
+                    SecureField("密码", text: $regPassword)
+                        .textContentType(.newPassword)
+                    SecureField("再次输入密码", text: $regPassword2)
+                        .textContentType(.newPassword)
+                    Button {
+                        Task { await buyAndRegister() }
+                    } label: {
+                        if purchasing {
+                            HStack {
+                                ProgressView()
+                                Text("购买中…")
+                            }
+                        } else {
+                            Text(purchaseButtonTitle)
                         }
                     }
-                    if let url = WubiCloudConfig.registerApplyURL {
-                        Link(destination: url) {
-                            Label("在浏览器中申请注册", systemImage: "envelope")
+                    .disabled(isBusy)
+                    Button {
+                        Task { await restorePurchase() }
+                    } label: {
+                        if restoring {
+                            HStack {
+                                ProgressView()
+                                Text("正在恢复…")
+                            }
+                        } else {
+                            Text("恢复购买")
                         }
                     }
+                    .disabled(isBusy)
                 } header: {
-                    Text("注册账号")
+                    Text("注册云同步账号")
                 } footer: {
-                    Text("付费用户可先提交申请，审核通过后将收到邀请码邮件；已有邀请码可直接打开注册页。")
+                    // 注释信息一条一行，方便扫读
+                    Text("输入法免费，这里的购买只开通云同步账号，由 Apple 收款，买断一次即可。\n开通后请查收验证邮件，再在上方登录。\n已经购买过可点恢复购买。\n此账号还可用于登录其它平台的输入法进行同步。")
                 }
             }
 
@@ -214,6 +248,9 @@ struct CloudSyncSettingsView: View {
             Task {
                 await reloadAvatar()
                 await loadSessions()
+                if productPrice.isEmpty {
+                    productPrice = await AppleSyncPurchase.displayPrice()
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .wubiCloudAccountDidChange)) { _ in
@@ -349,6 +386,112 @@ struct CloudSyncSettingsView: View {
             setInlineStatus(message, scope: .account, isError: false)
         } catch {
             setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+        }
+    }
+
+    private var purchaseButtonTitle: String {
+        productPrice.isEmpty ? "购买并注册" : "购买并注册（\(productPrice)）"
+    }
+
+    // 先向 Apple 买断，再用签名交易向门户开通账号。
+    private func buyAndRegister() async {
+        guard let form = registrationForm() else { return }
+        persistBaseURL()
+        isBusy = true
+        purchasing = true
+        defer {
+            isBusy = false
+            purchasing = false
+        }
+        setInlineStatus("正在向 Apple 购买…", scope: .account, isError: false)
+        do {
+            let proof = try await AppleSyncPurchase.purchase()
+            try await openAccount(with: proof, form: form)
+        } catch let error as AppleSyncPurchase.PurchaseError {
+            let cancelled = error == .cancelled
+            setInlineStatus(error.localizedDescription, scope: .account, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
+        } catch {
+            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+        }
+    }
+
+    // 已买过但没开通成功时，用当前 Apple 账号里的交易继续注册或回到登录。
+    private func restorePurchase() async {
+        persistBaseURL()
+        isBusy = true
+        restoring = true
+        defer {
+            isBusy = false
+            restoring = false
+        }
+        setInlineStatus("正在向 Apple 恢复购买…", scope: .account, isError: false)
+        do {
+            let proof = try await AppleSyncPurchase.restore()
+            let status = try await WubiCloudAPI.restoreApplePurchase(signedTransaction: proof.jws, baseURL: baseURL)
+            if status.bound {
+                await proof.finish()
+                if !status.email.isEmpty { email = status.email }
+                setInlineStatus(status.message, scope: .account, isError: false)
+                return
+            }
+            guard let form = registrationForm() else {
+                setInlineStatus("购买有效。请填写昵称、邮箱和密码后，再点一次「恢复购买」完成注册。", scope: .account, isError: false)
+                return
+            }
+            try await openAccount(with: proof, form: form)
+        } catch let bound as WubiCloudAPI.AppleIAPBoundError {
+            if !bound.email.isEmpty { email = bound.email }
+            setInlineStatus(bound.localizedDescription, scope: .account, isError: true)
+        } catch let error as AppleSyncPurchase.PurchaseError {
+            let cancelled = error == .cancelled
+            setInlineStatus(error.localizedDescription, scope: .account, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
+        } catch {
+            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+        }
+    }
+
+    // 校验通过才返回表单，否则直接把原因写到账号区。
+    private func registrationForm() -> (nickname: String, email: String, password: String)? {
+        let nickname = regNickname.trimmingCharacters(in: .whitespacesAndNewlines)
+        let mail = regEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if nickname.isEmpty || nickname.count > 20 {
+            setInlineStatus("昵称需为 1 到 20 个字", scope: .account, isError: true)
+            return nil
+        }
+        if !mail.contains("@") || !mail.contains(".") || mail.contains(" ") {
+            setInlineStatus("请填写有效邮箱", scope: .account, isError: true)
+            return nil
+        }
+        if regPassword.count < 6 || regPassword.count > 72 {
+            setInlineStatus("密码需为 6 到 72 位", scope: .account, isError: true)
+            return nil
+        }
+        if regPassword != regPassword2 {
+            setInlineStatus("两次密码不一致", scope: .account, isError: true)
+            return nil
+        }
+        return (nickname, mail, regPassword)
+    }
+
+    private func openAccount(with proof: AppleSyncPurchase.Proof, form: (nickname: String, email: String, password: String)) async throws {
+        setInlineStatus("正在开通账号…", scope: .account, isError: false)
+        do {
+            let status = try await WubiCloudAPI.registerWithApple(
+                email: form.email,
+                nickname: form.nickname,
+                password: form.password,
+                signedTransaction: proof.jws,
+                baseURL: baseURL
+            )
+            await proof.finish()
+            email = status.email.isEmpty ? form.email : status.email
+            regPassword = ""
+            regPassword2 = ""
+            setInlineStatus(status.message, scope: .account, isError: false)
+        } catch let bound as WubiCloudAPI.AppleIAPBoundError {
+            await proof.finish()
+            if !bound.email.isEmpty { email = bound.email }
+            throw bound
         }
     }
 

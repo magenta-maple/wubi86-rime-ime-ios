@@ -1,0 +1,43 @@
+{
+  "identifier" : "A1STOREKIT000000000001",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "12.00",
+      "familyShareable" : false,
+      "internalID" : "A1IAPPROD000000000001",
+      "localizations" : [
+        {
+          "description" : "买断开通云同步账号，可在各端登录并同步词库。",
+          "displayName" : "同步账号注册",
+          "locale" : "zh_Hans"
+        },
+        {
+          "description" : "One-time purchase to create a cloud sync account.",
+          "displayName" : "Sync Account Registration",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "cn.kylebing.wubi86.sync.registration",
+      "referenceName" : "同步账号注册",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_failTransactionsEnabled" : false,
+    "_locale" : "zh_CN",
+    "_storefront" : "CHN",
+    "_storeKitErrors" : [
+
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

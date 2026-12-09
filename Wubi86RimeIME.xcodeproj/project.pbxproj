@@ -56,6 +56,7 @@
 		B0D0693C3A934C5BA02EA535 /* librime-static.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 88B9BEA792914417B554A61A /* librime-static.xcframework */; };
 		B6DEFB28FE1F4BD6AC39F32C /* UserDictWriter+Active.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADCC71EEA1E442CAA671353A /* UserDictWriter+Active.swift */; };
 		BAEB3E6C688B46FFB4CCEF91 /* RimeResourceDeployer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69CBCF2FF92C4EBB8AEA39D0 /* RimeResourceDeployer.swift */; };
+		C1APPLEIAP0000000000001 /* AppleSyncPurchase.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1APPLEIAP0000000000001 /* AppleSyncPurchase.swift */; };
 		C1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */; };
 		C1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */; };
 		C1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift */; };
@@ -144,6 +145,8 @@
 		CDF749C589204668AAF57798 /* RimeBridge.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = RimeBridge.mm; sourceTree = "<group>"; };
 		DB1C791719694EC1A47699BA /* AddWordPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddWordPanelView.swift; sourceTree = "<group>"; };
 		EDDB77D96DC34086ADB63EE9 /* UserLexiconView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UserLexiconView.swift; sourceTree = "<group>"; };
+		F1APPLEIAP0000000000001 /* AppleSyncPurchase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSyncPurchase.swift; sourceTree = "<group>"; };
+		F1STOREKIT0000000000001 /* SyncRegistration.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; path = SyncRegistration.storekit; sourceTree = "<group>"; };
 		F1APPBRIDGING00000000001 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 		F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudSyncSettingsView.swift; sourceTree = "<group>"; };
 		F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CloudDictSyncView.swift; sourceTree = "<group>"; };
@@ -192,10 +195,19 @@
 				H10000000000000000000002 /* App */,
 				H10000000000000000000003 /* KeyboardExtension */,
 				H10000000000000000000004 /* Shared */,
+				H1CONFIG000000000000001 /* Configuration */,
 				F751E264E83646F491DD382D /* Rime */,
 				88B9BEA792914417B554A61A /* librime-static.xcframework */,
 				H10000000000000000000005 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		H1CONFIG000000000000001 /* Configuration */ = {
+			isa = PBXGroup;
+			children = (
+				F1STOREKIT0000000000001 /* SyncRegistration.storekit */,
+			);
+			path = Configuration;
 			sourceTree = "<group>";
 		};
 		H10000000000000000000002 /* App */ = {
@@ -206,6 +218,7 @@
 				EDDB77D96DC34086ADB63EE9 /* UserLexiconView.swift */,
 				F1MAINDICTSET00000000001 /* MainDictSettingsView.swift */,
 				F1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift */,
+				F1APPLEIAP0000000000001 /* AppleSyncPurchase.swift */,
 				F1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift */,
 				B1PUNCTVIEW000000000001 /* PunctuationSettingsView.swift */,
 				F1RIMESYNC00000000000001 /* RimeFileSyncView.swift */,
@@ -384,6 +397,11 @@
 				TargetAttributes = {
 					E10000000000000000000001 = {
 						CreatedOnToolsVersion = 26.0;
+						SystemCapabilities = {
+							com.apple.InAppPurchase = {
+								enabled = 1;
+							};
+						};
 					};
 					E10000000000000000000002 = {
 						CreatedOnToolsVersion = 26.0;
@@ -450,6 +468,7 @@
 				A1LEXIDX0000000000001 /* DictLexiconIndex.swift in Sources */,
 				C1MAINDICTSET00000000001 /* MainDictSettingsView.swift in Sources */,
 				C1CLOUDSYNC0000000000001 /* CloudSyncSettingsView.swift in Sources */,
+				C1APPLEIAP0000000000001 /* AppleSyncPurchase.swift in Sources */,
 				C1CLOUDSYNC0000000000002 /* CloudDictSyncView.swift in Sources */,
 				C1CLOUDSYNC0000000000003 /* WubiCloudConfig.swift in Sources */,
 				C1CLOUDSYNC0000000000004 /* WubiCloudAPI.swift in Sources */,
@@ -567,7 +586,7 @@
 				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = App/Wubi86RimeIME.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -607,7 +626,7 @@
 				CLANG_CXX_LANGUAGE_STANDARD = "c++17";
 				CODE_SIGN_ENTITLEMENTS = App/Wubi86RimeIME.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -647,7 +666,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = KeyboardExtension/KeyboardExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (
@@ -688,7 +707,7 @@
 				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = KeyboardExtension/KeyboardExtension.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 22;
+				CURRENT_PROJECT_VERSION = 23;
 				DEVELOPMENT_TEAM = 4J6QFDHMK2;
 				GENERATE_INFOPLIST_FILE = NO;
 				HEADER_SEARCH_PATHS = (

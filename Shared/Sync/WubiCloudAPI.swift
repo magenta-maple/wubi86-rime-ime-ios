@@ -153,6 +153,84 @@ enum WubiCloudAPI {
         return info
     }
 
+    // 内购已绑定到别的邮箱。界面应改去登录，而不是再买一次。
+    struct AppleIAPBoundError: LocalizedError {
+        let email: String
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    struct AppleIAPStatus {
+        let message: String
+        let email: String
+        let emailVerified: Bool
+        let bound: Bool
+        let alreadyRegistered: Bool
+    }
+
+    // POST user/register-with-apple。验单成功后开通账号，仍需邮箱验证。
+    static func registerWithApple(
+        email: String,
+        nickname: String,
+        password: String,
+        signedTransaction: String,
+        baseURL: String = WubiCloudConfig.baseURL
+    ) async throws -> AppleIAPStatus {
+        try await postAppleIAP(
+            path: "user/register-with-apple",
+            body: [
+                "email": email,
+                "nickname": nickname,
+                "password": password,
+                "signedTransaction": signedTransaction
+            ],
+            baseURL: baseURL
+        )
+    }
+
+    // POST user/restore-apple-purchase。bound 为 false 时还要用同一凭证去注册。
+    static func restoreApplePurchase(
+        signedTransaction: String,
+        baseURL: String = WubiCloudConfig.baseURL
+    ) async throws -> AppleIAPStatus {
+        try await postAppleIAP(
+            path: "user/restore-apple-purchase",
+            body: ["signedTransaction": signedTransaction],
+            baseURL: baseURL
+        )
+    }
+
+    private static func postAppleIAP(
+        path: String,
+        body: [String: Any],
+        baseURL: String
+    ) async throws -> AppleIAPStatus {
+        let url = try makeURL(base: baseURL, path: path)
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await session.data(for: request)
+        try validateHTTP(response)
+        let root = try decodePortalRoot(data)
+        let code = root.dataObject?["code"] as? String ?? ""
+        let mail = portalString(root.dataObject?["email"])
+        if code == "iap_bound" {
+            let message = root.message ?? "该购买已绑定其他账号，请使用绑定邮箱登录"
+            throw AppleIAPBoundError(email: mail, message: message)
+        }
+        guard root.success else {
+            throw APIError.serverMessage(root.message ?? "请求失败")
+        }
+        return AppleIAPStatus(
+            message: root.message ?? "",
+            email: mail,
+            emailVerified: portalBool(root.dataObject?["email_verified"]),
+            bound: portalBool(root.dataObject?["bound"]),
+            alreadyRegistered: portalBool(root.dataObject?["already_registered"])
+        )
+    }
+
     /// GET user/sessions。data.list 为当前仍有效的登录设备。
     static func listSessions(
         userInfo: WubiCloudUserInfo? = WubiCloudConfig.userInfo,
@@ -490,6 +568,17 @@ enum WubiCloudAPI {
         case let i as Int: return i
         case let s as String: return Int(s.trimmingCharacters(in: .whitespaces))
         default: return nil
+        }
+    }
+
+    private static func portalBool(_ value: Any?) -> Bool {
+        switch value {
+        case let b as Bool: return b
+        case let n as NSNumber: return n.boolValue
+        case let s as String:
+            let text = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return text == "1" || text == "true" || text == "yes"
+        default: return false
         }
     }
 
