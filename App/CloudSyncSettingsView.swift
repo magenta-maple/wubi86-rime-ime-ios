@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// 内联提示所属分区：请求地址与账号各自独立，避免登录结果串到「保存地址」旁边
+/// 内联提示分区：地址 / 登录 / 注册 / 已登录账号操作各自独立展示
 private enum InlineStatusScope {
     case address
+    case login
+    case register
     case account
 }
 
@@ -113,19 +115,17 @@ struct CloudSyncSettingsView: View {
                     Text("开启后此设备保持登录，可在登录后的「登录设备」里退出。关闭后登录会在一段时间后失效。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button {
-                        Task { await login() }
-                    } label: {
-                        if isBusy && !purchasing && !restoring {
-                            HStack {
-                                ProgressView()
-                                Text("登录中…")
-                            }
-                        } else {
-                            Text("登录")
+                    HStack(alignment: .center, spacing: 8) {
+                        // 文案只改字，不加 ProgressView，避免按钮高度跳动
+                        Button {
+                            Task { await login() }
+                        } label: {
+                            Text(isLoggingIn ? "登录中" : "登录")
+                                .frame(minWidth: 44, alignment: .leading)
                         }
+                        .disabled(isBusy)
+                        inlineStatusLabel(scope: .login)
                     }
-                    .disabled(isBusy)
                 } header: {
                     Text("登录")
                 } footer: {
@@ -135,7 +135,6 @@ struct CloudSyncSettingsView: View {
 
             if account?.isLoggedIn != true {
                 Section {
-                    inlineStatusLabel(scope: .account)
                     TextField("昵称", text: $regNickname)
                         .textContentType(.nickname)
                     TextField("邮箱", text: $regEmail)
@@ -147,30 +146,21 @@ struct CloudSyncSettingsView: View {
                         .textContentType(.newPassword)
                     SecureField("再次输入密码", text: $regPassword2)
                         .textContentType(.newPassword)
-                    Button {
-                        Task { await buyAndRegister() }
-                    } label: {
-                        if purchasing {
-                            HStack {
-                                ProgressView()
-                                Text("购买中…")
-                            }
-                        } else {
-                            Text(purchaseButtonTitle)
+                    HStack(alignment: .center, spacing: 8) {
+                        Button {
+                            Task { await buyAndRegister() }
+                        } label: {
+                            Text(purchasing ? "购买中" : purchaseButtonTitle)
+                                .frame(minWidth: 72, alignment: .leading)
                         }
+                        .disabled(isBusy)
+                        inlineStatusLabel(scope: .register)
                     }
-                    .disabled(isBusy)
                     Button {
                         Task { await restorePurchase() }
                     } label: {
-                        if restoring {
-                            HStack {
-                                ProgressView()
-                                Text("正在恢复…")
-                            }
-                        } else {
-                            Text("恢复购买")
-                        }
+                        Text(restoreButtonTitle)
+                            .frame(minWidth: 72, alignment: .leading)
                     }
                     .disabled(isBusy)
                 } header: {
@@ -389,11 +379,22 @@ struct CloudSyncSettingsView: View {
         }
     }
 
+    // 登录进行中：按钮显示「登录中」，细节状态在右侧小字
+    private var isLoggingIn: Bool {
+        isBusy && !purchasing && !restoring && account?.isLoggedIn != true
+    }
+
     private var purchaseButtonTitle: String {
         if hasPurchased {
             return "购买并注册（已购买）"
         }
         return productPrice.isEmpty ? "购买并注册" : "购买并注册（\(productPrice)）"
+    }
+
+    // 已拥有买断时标明状态，避免像没买过一样
+    private var restoreButtonTitle: String {
+        if restoring { return "恢复中" }
+        return hasPurchased ? "恢复购买（已购）" : "恢复购买"
     }
 
     // 刷新价格与是否已购，供按钮括号展示。
@@ -417,17 +418,17 @@ struct CloudSyncSettingsView: View {
             isBusy = false
             purchasing = false
         }
-        setInlineStatus("正在向 Apple 购买…", scope: .account, isError: false)
+        setInlineStatus("正在向 Apple 购买…", scope: .register, isError: false)
         do {
             let proof = try await AppleSyncPurchase.purchase()
             hasPurchased = true
             try await openAccount(with: proof, form: form)
         } catch let error as AppleSyncPurchase.PurchaseError {
             let cancelled = error == .cancelled
-            setInlineStatus(error.localizedDescription, scope: .account, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
+            setInlineStatus(error.localizedDescription, scope: .register, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
             await refreshPurchaseStatus()
         } catch {
-            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+            setInlineStatus(error.localizedDescription, scope: .register, isError: true)
             await refreshPurchaseStatus()
         }
     }
@@ -441,7 +442,7 @@ struct CloudSyncSettingsView: View {
             isBusy = false
             restoring = false
         }
-        setInlineStatus("正在向 Apple 恢复购买…", scope: .account, isError: false)
+        setInlineStatus("正在向 Apple 恢复购买…", scope: .register, isError: false)
         do {
             let proof = try await AppleSyncPurchase.restore()
             hasPurchased = true
@@ -449,24 +450,24 @@ struct CloudSyncSettingsView: View {
             if status.bound {
                 await proof.finish()
                 if !status.email.isEmpty { email = status.email }
-                setInlineStatus(status.message, scope: .account, isError: false)
+                setInlineStatus(status.message, scope: .register, isError: false)
                 return
             }
             guard let form = registrationForm() else {
-                setInlineStatus("购买有效。请填写昵称、邮箱和密码后，再点一次「恢复购买」完成注册。", scope: .account, isError: false)
+                setInlineStatus("购买有效。请填写昵称、邮箱和密码后，再点一次「恢复购买」完成注册。", scope: .register, isError: false)
                 return
             }
             try await openAccount(with: proof, form: form)
         } catch let bound as WubiCloudAPI.AppleIAPBoundError {
             hasPurchased = true
             if !bound.email.isEmpty { email = bound.email }
-            setInlineStatus(bound.localizedDescription, scope: .account, isError: true)
+            setInlineStatus(bound.localizedDescription, scope: .register, isError: true)
         } catch let error as AppleSyncPurchase.PurchaseError {
             let cancelled = error == .cancelled
-            setInlineStatus(error.localizedDescription, scope: .account, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
+            setInlineStatus(error.localizedDescription, scope: .register, isError: !cancelled, autoClearAfter: cancelled ? 5 : nil)
             await refreshPurchaseStatus()
         } catch {
-            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+            setInlineStatus(error.localizedDescription, scope: .register, isError: true)
             await refreshPurchaseStatus()
         }
     }
@@ -476,26 +477,26 @@ struct CloudSyncSettingsView: View {
         let nickname = regNickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let mail = regEmail.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if nickname.isEmpty || nickname.count > 20 {
-            setInlineStatus("昵称需为 1 到 20 个字", scope: .account, isError: true)
+            setInlineStatus("昵称需为 1 到 20 个字", scope: .register, isError: true)
             return nil
         }
         if !mail.contains("@") || !mail.contains(".") || mail.contains(" ") {
-            setInlineStatus("请填写有效邮箱", scope: .account, isError: true)
+            setInlineStatus("请填写有效邮箱", scope: .register, isError: true)
             return nil
         }
         if regPassword.count < 6 || regPassword.count > 72 {
-            setInlineStatus("密码需为 6 到 72 位", scope: .account, isError: true)
+            setInlineStatus("密码需为 6 到 72 位", scope: .register, isError: true)
             return nil
         }
         if regPassword != regPassword2 {
-            setInlineStatus("两次密码不一致", scope: .account, isError: true)
+            setInlineStatus("两次密码不一致", scope: .register, isError: true)
             return nil
         }
         return (nickname, mail, regPassword)
     }
 
     private func openAccount(with proof: AppleSyncPurchase.Proof, form: (nickname: String, email: String, password: String)) async throws {
-        setInlineStatus("正在开通账号…", scope: .account, isError: false)
+        setInlineStatus("正在开通账号…", scope: .register, isError: false)
         do {
             let status = try await WubiCloudAPI.registerWithApple(
                 email: form.email,
@@ -508,7 +509,7 @@ struct CloudSyncSettingsView: View {
             email = status.email.isEmpty ? form.email : status.email
             regPassword = ""
             regPassword2 = ""
-            setInlineStatus(status.message, scope: .account, isError: false)
+            setInlineStatus(status.message, scope: .register, isError: false)
         } catch let bound as WubiCloudAPI.AppleIAPBoundError {
             await proof.finish()
             if !bound.email.isEmpty { email = bound.email }
@@ -519,13 +520,13 @@ struct CloudSyncSettingsView: View {
     private func login() async {
         let mail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !mail.isEmpty, !password.isEmpty else {
-            setInlineStatus("请填写邮箱和密码", scope: .account, isError: true)
+            setInlineStatus("请填写邮箱和密码", scope: .login, isError: true)
             return
         }
         persistBaseURL()
         isBusy = true
-        inlineStatus = nil
         defer { isBusy = false }
+        setInlineStatus("正在登录", scope: .login, isError: false)
         do {
             let info = try await WubiCloudAPI.login(
                 email: mail,
@@ -536,13 +537,14 @@ struct CloudSyncSettingsView: View {
             account = info
             password = ""
             avatarURL = info.avatar
+            // 登录成功后登录区会收起，提示改到「当前账号」
             setInlineStatus("登录成功", scope: .account, isError: false, autoClearAfter: 5)
             if avatarURL.isEmpty {
                 await reloadAvatar()
             }
             UserDictAutoSync.syncSoon()
         } catch {
-            setInlineStatus(error.localizedDescription, scope: .account, isError: true)
+            setInlineStatus(error.localizedDescription, scope: .login, isError: true)
         }
     }
 
@@ -717,13 +719,14 @@ struct CloudSyncSettingsView: View {
 
     @ViewBuilder
     private func inlineStatusLabel(scope: InlineStatusScope) -> some View {
-        // 只在本分区的操作后显示，避免登录结果串到地址行
+        // 只在对应按钮旁显示，登录与注册互不串位
         if let inlineStatus, inlineStatusScope == scope {
             Text(inlineStatus)
                 .font(.footnote)
                 .foregroundStyle(inlineStatusIsError ? .red : .green)
                 .lineLimit(3)
                 .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
